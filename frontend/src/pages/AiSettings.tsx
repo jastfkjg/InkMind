@@ -1,13 +1,14 @@
 import { useEffect, useState, useCallback } from "react";
+import PageHeading from "@/components/PageHeading";
 import {
-  Layout, Form, InputNumber, Button, Alert, Typography, Space,
+  Layout, Form, InputNumber, Button, Alert, Space,
   App as AntApp, Select, Switch, Input, Tooltip, Modal, Tag, Spin,
-  Popconfirm, Checkbox, Steps,
+  Dropdown, Checkbox, Steps,
 } from "antd";
 import type { FormInstance } from "antd";
 import {
-  SaveOutlined, SettingOutlined, QuestionCircleOutlined,
-  PlusOutlined, DeleteOutlined, EditOutlined,
+  SaveOutlined, QuestionCircleOutlined,
+  PlusOutlined, DeleteOutlined, EditOutlined, MoreOutlined,
 } from "@ant-design/icons";
 import ConnectionModelFields from "@/components/ConnectionModelFields";
 import RoleModelField from "@/components/RoleModelField";
@@ -32,7 +33,6 @@ import type { LlmProvidersResponse, CustomLlmInfo } from "@/types";
 import { llmSelection, llmProviderSelection } from "@/utils/llmSelection";
 
 const { Content } = Layout;
-const { Title } = Typography;
 const { Option } = Select;
 const { Password } = Input;
 
@@ -135,7 +135,7 @@ function ModelRoleSection({ target, providerValue, model, models, options, busy,
 export default function AiSettings() {
   const { user, updateAiSettings, refreshUser } = useAuth();
   const { t } = useI18n();
-  const { message } = AntApp.useApp();
+  const { message, modal } = AntApp.useApp();
   const { goBackSmart, lastValidPage } = useNavigation();
   const [form] = Form.useForm<AiPreferences>();
   const [settingsSection, setSettingsSection] = useState("connections");
@@ -517,10 +517,12 @@ export default function AiSettings() {
   return (
     <Layout className="settings-page ai-settings-page">
       <AppHeader back={{ label: t(backDestinationKey(lastValidPage)), onClick: goBackSmart }}
-        leftContent={<div className="ai-settings-title"><SettingOutlined /><Title level={3}>{t("ai_settings_title")}</Title></div>}
+        showNavigation
         disabledMenuItem="settings" />
       <Content>
         {leaveDialog}
+        <PageHeading title={t("ai_settings_title")} />
+        <div className="ai-settings-layout">
         <div className="settings-section-nav" role="group" aria-label={t("settings_sections")}>
           {(["connections", "preferences", "advanced"] as const).map((key) => <button type="button" key={key}
             aria-pressed={settingsSection === key} onClick={() => setSettingsSection(key)}>{t(`settings_section_${key}`)}</button>)}
@@ -541,6 +543,7 @@ export default function AiSettings() {
             </div>}
             {(generationAvailable || agentAvailable) && <>
               <div className="ai-section-toolbar"><p>{t("settings_models_autosave")}</p></div>
+              <div className="ai-model-roles">
               <ModelRoleSection target="generation" providerValue={genProviderValue} model={genModel} models={genCurrentModels}
                 options={generationOptions} busy={genSaving || agentSaving || saving} pending={genSaving} feedback={genFeedback}
                 revision={JSON.stringify([genProviderValue, providerInfo])} onProviderChange={handleGenProviderChange}
@@ -549,6 +552,7 @@ export default function AiSettings() {
                 options={agentOptions} busy={agentSaving || genSaving || saving} pending={agentSaving} feedback={agentFeedback}
                 revision={JSON.stringify([agentProviderValue, providerInfo])} onProviderChange={handleAgentProviderChange}
                 onModelChange={handleAgentModelChange} onAdd={() => openAddModal("anthropic")} />
+              </div>
               <div className="ai-connection-library">
                 <div className="ai-section-toolbar"><h2>{t("ai_connections_heading")}</h2>
                   <Button icon={<PlusOutlined />} onClick={() => openAddModal()}>{t("settings_add_connection")}</Button>
@@ -564,10 +568,9 @@ export default function AiSettings() {
                         <span className="ai-connection-model">{connection.default_model}</span>
                       </div>
                       <div className="ai-connection-actions"><Button type="text" icon={<EditOutlined />} onClick={() => openEditModal(connection)}>{t("ai_settings_edit_custom")}</Button>
-                        <Popconfirm title={t("ai_settings_delete_custom_confirm")} onConfirm={() => handleDeleteCustomLlm(connection.id)}
-                          okText={t("ai_settings_confirm_delete")} cancelText={t("ai_settings_cancel")}>
-                          <Button type="text" icon={<DeleteOutlined />} danger>{t("ai_settings_remove_custom")}</Button>
-                        </Popconfirm>
+                        <Dropdown trigger={["click"]} menu={{ items: [{ key: "delete", label: t("ai_settings_remove_custom"), icon: <DeleteOutlined />, danger: true,
+                          onClick: () => modal.confirm({ title: t("ai_settings_delete_custom_confirm"), okText: t("ai_settings_confirm_delete"), cancelText: t("ai_settings_cancel"), okButtonProps: { danger: true }, onOk: () => handleDeleteCustomLlm(connection.id) }),
+                        }] }}><Button type="text" icon={<MoreOutlined />} aria-label={`${connection.provider_label} · ${t("dashboard_more")}`} /></Dropdown>
                       </div>
                     </div>
                     <details className="ai-connection-details"><summary>{t("llm_details")}</summary>
@@ -623,6 +626,7 @@ export default function AiSettings() {
             <Button type="primary" htmlType="submit" icon={<SaveOutlined />} loading={saving} disabled={!preferencesDirty}>{t("ai_settings_save_button")}</Button>
           </footer>}
         </Form>
+        </div>
       </Content>
 
       {/* Add Custom LLM Modal */}

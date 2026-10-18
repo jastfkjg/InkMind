@@ -1,5 +1,5 @@
 :root {
-  --bg: #f5f0e8;
+  --bg: #faf9f5;
   --bg-deep: #e6dfd8;
   --bg-elevated: #faf9f5;
   --bg-hover: #efe9de;
@@ -63,7 +63,7 @@
 }
 
 .theme--light {
-  --bg: #f5f0e8;
+  --bg: #faf9f5;
   --bg-deep: #e6dfd8;
   --bg-elevated: #faf9f5;
   --bg-hover: #efe9de;
@@ -96,7 +96,7 @@
 }
 
 .theme--dark {
-  --bg: #1f1e1b;
+  --bg: #181715;
   --bg-deep: #252320;
   --bg-elevated: #252320;
   --bg-hover: #373530;
@@ -121,7 +121,7 @@
   --error-bg: #2e1a1a;
   --info-bg: #1a282e;
   
-  --theme-bg: #1f1e1b;
+  --theme-bg: #181715;
   --theme-card: #181715;
   --theme-ink: #faf9f5;
   --theme-muted: #a09d96;

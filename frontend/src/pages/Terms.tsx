@@ -28,6 +28,11 @@ export default function Terms() {
       padding="12px 1rem"
       headerStyle={{ flexWrap: "wrap", gap: 8 }}
     />
+    <div className="terms-layout">
+    <nav className="terms-contents" aria-label={t("terms_contents")}>
+      <strong>{t("terms_contents")}</strong>
+      {sections.map(section => <a key={section} href={`#terms-${section}`}>{t(`terms_${section}_title`)}</a>)}
+    </nav>
     <main className="terms-document" aria-labelledby="terms-title">
       <header className="terms-intro">
         <p className="terms-version">{t("terms_version").replace("{date}", TERMS_VERSION)}</p>
@@ -49,5 +54,6 @@ export default function Terms() {
         <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>
       </footer>
     </main>
+    </div>
   </div>;
 }

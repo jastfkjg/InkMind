@@ -2,6 +2,13 @@
 .terms-page .app-header__left { display: flex; align-items: center; gap: 8px; }
 .terms-brand { display: inline-flex; align-items: center; min-height: 44px; color: var(--ink); font-family: var(--font-serif); font-size: 20px; }
 .terms-brand:hover { color: var(--ink); }
+.terms-layout { display: grid; grid-template-columns: 168px minmax(0, 760px); gap: 40px; max-width: 1024px; margin: 0 auto; padding: 0 28px; }
+.terms-contents { align-self: start; position: sticky; top: 28px; display: flex; flex-direction: column; gap: 8px; padding-top: 36px; font-size: 13px; }
+.terms-contents strong { font-weight: 500; color: var(--ink); margin-bottom: 8px; }
+.terms-contents a { color: var(--muted); line-height: 1.7; padding: 5px 0; }
+.terms-contents a:hover { color: var(--ink); }
+.terms-layout .terms-document { width: 100%; min-width: 0; }
+.terms-section h2 { scroll-margin-top: 28px; }
 .terms-document { width: min(760px, calc(100% - 40px)); margin: 0 auto; padding: 32px 0 64px; color: var(--ink-soft); font-size: 16px; line-height: 1.75; overflow-wrap: anywhere; }
 .terms-document p { margin: 12px 0 0; }
 .terms-intro { padding: 0 0 28px; border-bottom: 1px solid var(--border); }
@@ -19,12 +26,16 @@
 .terms-footer { margin-top: 32px; padding-top: 20px; border-top: 1px solid var(--border); }
 .terms-footer > a { display: inline-flex; align-items: center; min-height: 44px; }
 @media (max-width: 767px) {
+  .terms-layout { display: block; padding: 0 20px; }
+  .terms-contents { position: static; flex-direction: row; flex-wrap: wrap; gap: 8px 18px; padding-top: 24px; }
+  .terms-contents strong { flex-basis: 100%; margin: 0; }
   .terms-page .app-header__left { flex: 1 1 0%; }
   .terms-page .app-header__preference { display: inline-flex; min-height: 44px; }
   .terms-page .app-header__back { width: 44px; min-height: 44px; padding: 0; }
   .terms-page .app-header__back > span:not(.ant-btn-icon) { display: none; }
 }
 @media (max-width: 480px) {
+  .terms-layout { padding: 0 16px; }
   .terms-document { width: calc(100% - 32px); padding-top: 20px; }
   .terms-contact > div { grid-template-columns: 1fr; gap: 0; }
 }

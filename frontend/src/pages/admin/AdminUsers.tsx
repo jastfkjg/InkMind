@@ -105,6 +105,7 @@ export default function AdminUsers() {
       title: t("login_email"),
       dataIndex: "email",
       key: "email",
+      width: 260,
       render: (email: string, record) => (
         <div>
           <Text strong style={{ color: textColor }}>
@@ -165,7 +166,7 @@ export default function AdminUsers() {
     {
       title: t("common_actions"),
       key: "actions",
-      width: 150,
+      width: 104,
       fixed: "right" as const,
       render: (_, record) => (
         <Space>
@@ -173,6 +174,7 @@ export default function AdminUsers() {
             <Button
               type="text"
               icon={<EyeOutlined />}
+              aria-label={t("admin_users_view")}
               onClick={() => nav(`/admin/users/${record.id}`)}
               size="small"
             />
@@ -181,6 +183,7 @@ export default function AdminUsers() {
             <Button
               type="text"
               icon={<EditOutlined />}
+              aria-label={t("admin_user_edit_quota")}
               onClick={() => nav(`/admin/users/${record.id}`)}
               size="small"
             />
@@ -251,7 +254,7 @@ export default function AdminUsers() {
               dataSource={users}
               rowKey="id"
               pagination={false}
-              scroll={{ x: 1000 }}
+              scroll={{ x: 1064 }}
               onRow={(record) => ({
                 onClick: () => nav(`/admin/users/${record.id}`),
                 style: { cursor: "pointer" },

@@ -1,12 +1,18 @@
 /* Settings use the same quiet surfaces and controls as the writing workspace. */
 .settings-page.ai-settings-page { min-height: 100dvh; background: var(--bg); color: var(--ink); }
-.ai-settings-page > main { width: 100%; margin: 0 auto; }
+.settings-page.ai-settings-page > main { width: 100%; max-width: 1136px !important; margin: 0 auto; padding: 36px 28px 56px !important; }
+.ai-settings-layout { display: grid; grid-template-columns: 160px minmax(0, 1fr); align-items: start; gap: 32px; }
 .ai-settings-title { display: flex; align-items: center; gap: 12px; }
 .ai-settings-title > .anticon { color: var(--muted); }
 .ai-settings-title h3.ant-typography { margin: 0; color: var(--ink); }
-.ai-settings-page .settings-section-nav { gap: 28px; margin-bottom: 20px; }
-.ai-settings-page .settings-section-nav button { min-height: 44px; white-space: nowrap; }
-.ai-settings-surface { padding: 24px 28px 0; background: var(--card); border: 1px solid var(--border); border-radius: 12px; }
+.ai-settings-page .settings-section-nav { flex-direction: column; gap: 6px; margin: 0; border: 0; }
+.ai-settings-page .settings-section-nav button { min-height: 44px; padding: 10px 14px; border: 0; border-radius: 6px; white-space: nowrap; text-align: left; }
+.ai-settings-page .settings-section-nav button[aria-pressed="true"] { background: var(--bg-hover); }
+.ai-settings-surface { min-width: 0; padding: 0; background: var(--card); border: 0; border-radius: 0; }
+.ai-model-roles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+.ai-model-roles .ai-model-role { min-width: 0; padding: 20px; border: 1px solid var(--border); border-radius: 8px; margin: 0; }
+.ai-model-roles .ai-model-fields { grid-template-columns: minmax(0, 1fr); gap: 18px; }
+.ai-model-role__heading { flex-wrap: wrap; }
 .ai-settings-surface > section { padding-bottom: 24px; }
 .ai-settings-surface section[hidden] { display: none; }
 .ai-settings-surface > .ant-alert { margin-bottom: 20px; }
@@ -17,7 +23,7 @@
 .ai-model-role__heading { margin-bottom: 16px; }
 .ai-feedback { font-size: 12px; color: var(--muted); }
 .ai-feedback.is-error { color: var(--error); }
-.ai-model-role + .ai-model-role, .ai-connection-library { border-top: 1px solid var(--border); padding-top: 24px; margin-top: 24px; }
+.ai-connection-library { border-top: 1px solid var(--border); padding-top: 24px; margin-top: 24px; }
 .ai-model-fields { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; }
 .ai-model-fields > .ant-form-item { min-width: 0; margin-bottom: 0; }
 .ai-settings-surface .ant-form-item-label > label { font-size: 14px; color: var(--ink); }
@@ -67,10 +73,15 @@
 .ai-setup-empty h2 { font-size: 18px; }
 .ai-setup-empty p { max-width: 430px; margin: 10px auto 20px; color: var(--muted); font-size: 14px; line-height: 1.8; }
 .ai-connection-details summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+@media (max-width: 1099px) {
+  .ai-settings-layout { grid-template-columns: minmax(0, 1fr); gap: 24px; }
+  .ai-settings-page .settings-section-nav { flex-direction: row; gap: 12px; }
+}
 @media (max-width: 760px) {
   .settings-page.ai-settings-page > main { padding: 20px 16px !important; }
   .ai-settings-page .settings-section-nav { gap: 20px; }
-  .ai-settings-surface { padding: 20px 20px 0; }
+  .ai-settings-surface { padding: 0; }
+  .ai-model-roles { grid-template-columns: minmax(0, 1fr); gap: 16px; }
   .ai-model-fields { grid-template-columns: minmax(0, 1fr); gap: 16px; }
   .ai-setting-row { gap: 16px; }
   .ai-setting-control.ant-form-item { flex-basis: 180px; }
@@ -82,7 +93,7 @@
 @media (max-width: 480px) {
   .ai-settings-page .settings-section-nav { gap: 12px; }
   .ai-settings-page .settings-section-nav button { flex: 1; min-width: 0; white-space: normal; text-align: left; font-size: 13px; line-height: 1.4; }
-  .ai-settings-surface { padding: 20px 16px 0; }
+  .ai-settings-surface { padding: 0; }
   .ai-setting-row:has(.ai-setting-control) { align-items: stretch; flex-direction: column; gap: 12px; }
   .ai-setting-control.ant-form-item { flex-basis: auto; width: 100%; }
   .ai-section-toolbar { gap: 8px; flex-wrap: wrap; }

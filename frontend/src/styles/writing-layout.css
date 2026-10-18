@@ -1,7 +1,7 @@
 /* Scope the adaptive pane layout to the writing page; management forms reuse other write controls. */
 /* The toolbar frames the workspace; the manuscript owns the visual hierarchy. */
 .write-shell.write-layout { margin-left: 0; padding-top: 0; }
-.write-layout .write-workspace-toolbar { flex-wrap: wrap; gap: 8px 20px; min-height: 48px; margin-bottom: 12px; }
+.write-layout .write-workspace-toolbar { flex-wrap: wrap; gap: 8px 20px; min-height: 44px; margin-bottom: 4px; }
 .write-layout .write-workspace-toolbar .write-sidenav-toggle { flex-basis: auto; align-self: center; padding-right: 16px; border-right: 1px solid var(--write-hairline); border-radius: 0; }
 .write-layout .write-workspace-toolbar > .write-action-strip { flex: 1; min-width: 300px; }
 .write-layout .write-workspace-toolbar__actions { margin-left: auto; flex: 0 0 auto; gap: 4px; }
@@ -20,11 +20,11 @@
 .write-layout .write-workspace-toolbar .write-icon-btn[aria-expanded="true"] { color: var(--write-ink); background: var(--write-surface); }
 
 /* Match title, synopsis and body to a single, user-adjustable reading measure. */
-.write-layout .write-editor-card.card { --manuscript-width: 820px; --manuscript-gutter: 48px; border: 1px solid var(--write-hairline-soft); border-radius: 12px; }
-.write-layout.write-theme--dark .write-editor-card.card { border-radius: 12px !important; box-shadow: none !important; }
+.write-layout .write-editor-card.card { --manuscript-width: 820px; --manuscript-gutter: 48px; border: 0; border-radius: 0; background: var(--write-canvas); box-shadow: none; }
+.write-layout.write-theme--dark .write-editor-card.card { border-radius: 0 !important; box-shadow: none !important; }
 .write-layout .write-editor-card.write-manuscript--md { --manuscript-width: 660px; }
 .write-layout .write-editor-card.write-manuscript--full { --manuscript-width: 100%; }
-.write-layout .write-editor-header { width: calc(100% - var(--manuscript-gutter) * 2); max-width: var(--manuscript-width); margin: 0 auto; padding: 36px 0 20px; gap: 12px; border-bottom: 1px solid var(--write-hairline-soft); }
+.write-layout .write-editor-header { width: calc(100% - var(--manuscript-gutter) * 2); max-width: var(--manuscript-width); margin: 0 auto; padding: 24px 0 16px; gap: 8px; border-bottom: 1px solid var(--write-hairline-soft); }
 .write-editor-chapter-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 28px; }
 .write-editor-chapter-label { color: var(--write-muted); font: 500 12px/1.5 var(--font-ui); letter-spacing: 0.06em; }
 .write-layout .write-editor-nav { margin: 0 -6px 0 0; }
@@ -34,7 +34,7 @@
 .write-layout .write-summary-toggle { min-height: 28px; font-size: 12px; gap: 6px; }
 .write-layout .write-summary-toggle__label { font-weight: 400; }
 .write-layout .write-summary-textarea { border-radius: 8px !important; box-shadow: none; }
-.write-layout .write-body-wrapper { padding: 24px var(--manuscript-gutter) 16px; overflow: hidden; }
+.write-layout .write-body-wrapper { padding: 20px var(--manuscript-gutter) 16px; overflow: hidden; }
 .write-layout .write-body-wrapper .write-body-field { position: relative; max-width: var(--manuscript-width); }
 .write-layout .write-body-field .textarea.editor-body { padding: 0; border: 0; background: transparent; box-shadow: none; scrollbar-width: thin; scrollbar-color: var(--write-hairline) transparent; }
 /* A short margin mark keeps keyboard focus visible without boxing the whole page. */
@@ -71,7 +71,7 @@
 .write-layout .write-chapter-empty-hint { padding: 12px 8px; font-size: 13px; line-height: 1.7; }
 .write-layout .write-workspace { position: relative; gap: 0; }
 .write-layout .write-chapter-pane[hidden] { display: none; }
-.write-layout .write-chapter-pane { width: var(--write-chapter-width); flex: 0 0 var(--write-chapter-width); margin-right: 12px; min-width: 0; }
+.write-layout .write-chapter-pane { width: var(--write-chapter-width); flex: 0 0 var(--write-chapter-width); margin-right: 12px; min-width: 0; border-right: 1px solid var(--write-hairline-soft); }
 .write-layout .write-chapter-pane .write-left-sidebar { width: 100%; flex-basis: auto; height: 100%; transition: none; }
 .write-layout .write-left-inner.card { padding: 0 6px 0 0 !important; border-radius: 0; }
 .write-layout .write-stage { position: relative; }
@@ -120,7 +120,9 @@
   .write-layout .write-chapter-pane { flex-basis: 0; width: 0; margin: 0; }
   .write-layout .write-chapter-pane .write-left-sidebar { width: min(320px, calc(100vw - 24px)); height: auto; }
   .write-layout .write-workspace-toolbar > .write-action-strip { order: 3; flex-basis: 100%; min-width: 0; }
-  .write-layout .write-workspace-toolbar { gap: 6px; margin-bottom: 8px; }
+  .write-layout .write-workspace-toolbar { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 8px; margin-bottom: 8px; }
+  .write-layout .write-workspace-toolbar > .write-action-strip { grid-column: 1 / -1; grid-row: 2; }
+  .write-layout .write-workspace-toolbar__actions { grid-column: 2; grid-row: 1; justify-self: end; }
   .write-layout .write-workspace-toolbar .write-sidenav-toggle { padding-right: 0; border: 0; }
   .write-layout .write-workspace-toolbar__actions .btn { padding-inline: 8px; }
   .write-layout .write-editor-card.card { --manuscript-gutter: 24px; }
@@ -136,10 +138,19 @@
   .write-layout .write-workspace-toolbar .write-ai-quickbtn,
   .write-layout .write-workspace-toolbar__actions .btn { min-height: 44px; }
   .write-layout .write-workspace-toolbar .write-icon-btn { width: 44px; }
+  .write-layout .write-ai-quickbtn { min-width: 44px; }
   .write-layout .write-nav-btn { width: 44px; height: 44px; }
   .write-layout .write-history-btn { min-height: 44px; }
   .write-layout .write-summary-toggle { min-height: 44px; }
   .write-layout .write-left-inner.card { padding: 12px !important; border: 1px solid var(--write-hairline); border-radius: 12px; background: var(--write-canvas); box-shadow: var(--write-shadow); }
+}
+
+@media (max-width: 600px) {
+  .write-layout .write-workspace-toolbar__actions .btn { width: 44px; height: 44px; padding: 0; gap: 0; font-size: 0; }
+  .write-layout .write-workspace-toolbar__actions .btn > .anticon { font-size: 16px; }
+  .write-layout .write-ai-quickbar { flex-wrap: wrap; overflow: visible; margin: 0; padding: 0; }
+  .write-layout .write-ai-quickbtn { flex: 1; min-width: 44px; padding-inline: 6px; }
+  .write-layout .write-ai-quickbtn:not([aria-label]) > .anticon { display: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {

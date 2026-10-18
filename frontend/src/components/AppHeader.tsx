@@ -11,14 +11,16 @@ import {
   HistoryOutlined,
   GlobalOutlined,
   SafetyOutlined,
+  BookOutlined,
 } from "@ant-design/icons";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "@/context/AuthContext";
 import { useTheme } from "@/context/ThemeContext";
 import { useI18n } from "@/i18n";
 import { useNavigation } from "@/context/NavigationContext";
 import AssistantEntry from "@/components/AssistantEntry";
 import { isDesktopApp } from "@/api/client";
+import "@/styles/app-shell.css";
 
 const { Header } = Layout;
 const { Text } = Typography;
@@ -41,14 +43,10 @@ export function useHeaderTheme(): HeaderThemeColors {
   return useMemo(
     () => ({
       isDark,
-      bgColor: isDark ? "#181715" : "#f5f0e8",
-      bgLinear: isDark
-        ? "linear-gradient(180deg, #1e1d1b 0%, #181715 35%)"
-        : "linear-gradient(180deg, #e6dfd8 0%, #f5f0e8 35%)",
-      bgRadial: isDark
-        ? "none"
-        : "radial-gradient(ellipse 120% 80% at 50% -20%, #faf9f5 0%, transparent 55%)",
-      headerBg: isDark ? "#1e1d1b" : "#faf9f5",
+      bgColor: isDark ? "#181715" : "#faf9f5",
+      bgLinear: "none",
+      bgRadial: "none",
+      headerBg: isDark ? "#181715" : "#faf9f5",
       headerBorder: isDark ? "#2a2926" : "#e6dfd8",
       textColor: isDark ? "#e7e5e1" : "#141413",
       primaryColor: "#cc785c",
@@ -60,7 +58,8 @@ export function useHeaderTheme(): HeaderThemeColors {
 }
 
 export interface AppHeaderProps {
-  leftContent: ReactNode;
+  leftContent?: ReactNode;
+  showNavigation?: boolean;
   back?: { label: string; onClick: () => void };
   showAssistant?: boolean;
   showAccountMenu?: boolean;
@@ -74,17 +73,19 @@ export interface AppHeaderProps {
 
 export default function AppHeader({
   leftContent,
+  showNavigation = false,
   back,
   showAssistant = false,
   showAccountMenu = true,
   extraActions,
   disabledMenuItem,
-  height = 72,
-  padding = "0 2rem",
+  height = 64,
+  padding = "0 1.5rem",
   onLogout,
   headerStyle,
 }: AppHeaderProps) {
   const nav = useNavigate();
+  const location = useLocation();
   const { user, logout } = useAuth();
   const { theme, setTheme } = useTheme();
   const { t, isZh, setLanguage } = useI18n();
@@ -160,7 +161,7 @@ export default function AppHeader({
 
   return (
     <Header
-      className="app-header"
+      className={`app-header${showNavigation ? " app-header--navigation" : ""}`}
       style={{
         padding,
         background: colors.headerBg,
@@ -176,7 +177,15 @@ export default function AppHeader({
     >
       <div className="app-header__left">
         {back && <Button type="text" className="app-header__back" icon={<ArrowLeftOutlined />} onClick={back.onClick} aria-label={back.label}>{back.label}</Button>}
-        {leftContent}
+        {showNavigation ? <>
+          <Button type="text" className="app-header__brand" onClick={() => nav("/")}><BookOutlined aria-hidden="true" />{t("app_name")}</Button>
+          <nav className="app-header__navigation" aria-label={t("ui_navigation")}>
+            {[
+              ["/", "ui_library"], ["/tasks", "ui_tasks"], ["/usage", "ui_usage"], ["/settings", "nav_ai_settings"],
+            ].map(([path, label]) => <Button key={path} type="text" aria-current={location.pathname === path ? "page" : undefined}
+              onClick={() => nav(path)}>{t(label)}</Button>)}
+          </nav>
+        </> : leftContent}
       </div>
 
       <Space size="middle" className="app-header__actions">

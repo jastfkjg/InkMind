@@ -21,6 +21,7 @@ import {
 } from "@ant-design/icons";
 
 import AppHeader, { useHeaderTheme } from "@/components/AppHeader";
+import PageHeading from "@/components/PageHeading";
 import BillingPanel from "@/components/BillingPanel";
 import { useNavigation } from "@/context/NavigationContext";
 import { backDestinationKey } from "@/utils/backDestination";
@@ -260,7 +261,7 @@ export default function UsageDashboard() {
 
   return (
     <Layout
-      className={`ops-page ${colors.isDark ? "ops-page--dark" : ""}`}
+      className={`ops-page usage-page ${colors.isDark ? "ops-page--dark" : ""}`}
       style={{
         minHeight: "100vh",
         background: bgColor,
@@ -271,31 +272,11 @@ export default function UsageDashboard() {
       <AppHeader
         back={{ label: t(backDestinationKey(lastValidPage)), onClick: goBackSmart }}
         showAssistant
-        leftContent={
-          <div style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
-            <RocketOutlined style={{ fontSize: "1.75rem", color: primaryColor }} />
-            <Title level={3} style={{
-              margin: 0,
-              fontFamily: 'Inter, system-ui, sans-serif',
-              color: textColor,
-              fontSize: "1.35rem",
-              transition: "color 0.3s ease",
-            }}>
-              {t("usage_title")}
-            </Title>
-          </div>
-        }
-        extraActions={
-          <>
-            <Button icon={<ReloadOutlined />} onClick={() => void load()} loading={loading} size="large" style={{ height: 40 }}>
-              {t("common_refresh")}
-            </Button>
-          </>
-        }
+        showNavigation
         disabledMenuItem="usage"
       />
 
-      <Content
+      <Content className="auxiliary-content"
         style={{
           padding: "28px",
           maxWidth: 1200,
@@ -303,6 +284,9 @@ export default function UsageDashboard() {
           width: "100%",
         }}
       >
+        <PageHeading title={t("usage_title")} actions={
+          <Button icon={<ReloadOutlined />} onClick={() => void load()} loading={loading}>{t("common_refresh")}</Button>
+        } />
         {err && (
           <Alert
             message={t("common_load_failed")}

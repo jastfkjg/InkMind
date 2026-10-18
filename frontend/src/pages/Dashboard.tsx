@@ -20,7 +20,6 @@ import {
   EditOutlined,
   ExportOutlined,
   DeleteOutlined,
-  BookOutlined,
   MoreOutlined,
   AppstoreOutlined,
   UnorderedListOutlined,
@@ -163,10 +162,10 @@ export default function Dashboard() {
       {modalContextHolder}
       {messageContextHolder}
       <AppHeader
+        showNavigation
         showAssistant
         height={60}
         padding="0 1.5rem"
-        leftContent={<div className="library-brand"><BookOutlined /><Title level={3}>{t("app_name")}</Title></div>}
         onLogout={logout}
       />
       <Content className="dashboard-content library-content">
@@ -174,7 +173,7 @@ export default function Dashboard() {
         <QuotaWarning />
         <div className="library-heading">
           <div><Title level={1}>{t("dashboard_title")}</Title><Text type="secondary">{t("library_count").replace("{count}", String(scope === "archived" ? archivedCount : activeNovels.length))}</Text></div>
-          <Button type="primary" icon={<PlusOutlined />} onClick={onCreate} loading={creating}>{t("dashboard_create_novel")}</Button>
+          <Button type={recentNovel && scope === "active" && !query.trim() ? "default" : "primary"} icon={<PlusOutlined />} onClick={onCreate} loading={creating}>{t("dashboard_create_novel")}</Button>
         </div>
         {!loading && scope === "active" && !query.trim() && recentNovel && (
           <section className="library-recent" aria-label={t("library_recent_continue")}>
@@ -183,7 +182,7 @@ export default function Dashboard() {
               <Link to={writingEntry(recentNovel)} title={recentNovel.title || t("dashboard_untitled")}>{recentNovel.title || t("dashboard_untitled")}</Link>
               <p><span>{recentNovel.last_chapter_title || t("write_untitled_chapter")}</span><span aria-hidden="true"> · </span><time dateTime={recentNovel.last_edited_at || recentNovel.updated_at}>{relativeEditTime(recentNovel.last_edited_at || recentNovel.updated_at, language)}</time></p>
             </div>
-            <Button icon={<ArrowRightOutlined />} iconPlacement="end" onClick={() => nav(writingEntry(recentNovel))}>{t("dashboard_write")}</Button>
+            <Button type="primary" icon={<ArrowRightOutlined />} iconPlacement="end" onClick={() => nav(writingEntry(recentNovel))}>{t("dashboard_write")}</Button>
           </section>
         )}
         <div className="library-toolbar">

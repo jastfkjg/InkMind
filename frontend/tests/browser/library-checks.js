@@ -21,7 +21,7 @@ async (page) => {
   await firstSave;
   const final = '雨落在窗台上。\n\n　　她点亮了第一盏灯。';
   await editor.fill(final);
-  await page.getByRole('button', { name: '作品列表', exact: true }).click();
+  await page.getByRole('button', { name: '返回作品库', exact: true }).click();
   await page.getByRole('heading', { name: '我的作品', exact: true }).waitFor();
   await control({ delay: 0 });
   check((await chapters())[0].content === final, 'Navigation during a delayed save must persist the latest edit');
@@ -37,7 +37,7 @@ async (page) => {
   await control({ failSaves: true });
   const retryText = final + '\n\n　　灯光没有熄灭。';
   await editor.fill(retryText);
-  await page.getByRole('button', { name: '作品列表', exact: true }).click();
+  await page.getByRole('button', { name: '返回作品库', exact: true }).click();
   await page.getByRole('alert').filter({ hasText: '测试网络错误' }).waitFor();
   check(page.url().includes('/write'), 'Failed save must block navigation');
   check(await editor.inputValue() === retryText, 'Failed save must retain the author input');
@@ -45,7 +45,7 @@ async (page) => {
   await page.getByRole('button', { name: '重试保存', exact: true }).click();
   await page.getByRole('status').filter({ hasText: '已保存' }).waitFor();
   check((await chapters())[0].content === retryText, 'Retry must save the latest text');
-  await page.getByRole('button', { name: '作品列表', exact: true }).click();
+  await page.getByRole('button', { name: '返回作品库', exact: true }).click();
   await item.waitFor();
   await item.getByRole('button').click();
   await page.getByRole('menuitem').filter({ hasText: '导出' }).click();

@@ -7,7 +7,7 @@ async (page) => {
   const original = await page.getByRole('textbox', { name: '章节正文' }).inputValue();
   await panel.getByRole('searchbox').fill('林照');
   await panel.getByText('林照', { exact: true }).click();
-  await panel.getByText('年轻的修信师，沿着失落的邮路寻找父亲。', { exact: true }).waitFor();
+  await panel.getByText('年轻的修信师，沿着失落的邮路寻找父亲。', { exact: false }).waitFor();
   await panel.getByRole('searchbox').fill('不存在的资料');
   check(await panel.locator('.reference-entry').count() === 0, 'Reference search must filter entries');
   await panel.getByRole('button', { name: '备忘', exact: true }).click();

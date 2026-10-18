@@ -123,3 +123,62 @@
   .novel-layout .novel-header__tabs { margin-left: 0 !important; }
   .novel-layout .novel-header__tabs .ant-tabs-tab { padding: 10px 2px !important; }
 }
+
+/* Operational pages use plain, aligned sections instead of nested dashboards. */
+:is(.tasks-page, .usage-page) > main.auxiliary-content { max-width: 1136px !important; padding: 36px 28px 56px !important; }
+.tasks-page .task-filter-bar { margin: 0 0 20px; padding-bottom: 16px; border-bottom: 1px solid var(--border); align-items: center; }
+.task-filter-bar button { display: inline-flex; align-items: center; gap: 8px; }
+.task-filter-bar button span { font-size: 12px; font-variant-numeric: tabular-nums; }
+.task-filter-bar__refresh { margin-left: auto; color: var(--muted); font-size: 12px; }
+.tasks-page .tasks-table-surface.ant-card { border: 0 !important; border-radius: 0 !important; background: transparent; }
+.tasks-table-surface > .ant-card-body { padding: 0; }
+.tasks-page .ant-table { background: transparent; }
+.tasks-page .ant-table-thead > tr > th { background: var(--bg-hover); color: var(--muted); font-size: 13px; font-weight: 500; }
+.tasks-page .ant-table-tbody > tr > td { padding-block: 22px; }
+.task-row-actions { display: flex; align-items: center; gap: 8px; }
+.task-row-actions > .ant-btn { white-space: normal; height: auto; min-height: 32px; }
+.usage-page .ops-metric-grid { padding: 24px 0; border-block: 1px solid var(--border); }
+.usage-page .ops-metric-card.ant-card { border: 0; border-right: 1px solid var(--border); border-radius: 0; background: transparent; box-shadow: none; }
+.usage-page .ops-metric-grid .ant-col:last-child .ops-metric-card { border-right: 0; }
+.usage-page .ops-metric-card .ant-card-body { min-height: 92px; padding: 0 20px; }
+.usage-page .ops-metric-grid .ant-col:first-child .ant-card-body { padding-left: 0; }
+.usage-page .ops-metric-icon { display: none; }
+.usage-page .ops-metric-head { margin-bottom: 16px; }
+.usage-page .ops-metric-value { font-family: var(--font-ui); font-size: 32px; color: var(--ink) !important; font-variant-numeric: tabular-nums; }
+.usage-page .usage-source-summary { border: 0; padding: 8px 0; background: transparent; }
+.usage-page .ops-panel.ant-card { border: 0; border-radius: 0; background: transparent; box-shadow: none; }
+.usage-page .ops-panel > .ant-card-head { padding: 0; }
+.usage-page .ops-panel > .ant-card-body { padding: 20px 0; }
+.usage-page .ops-panel .ant-table-thead > tr > th { background: var(--bg-hover); font-weight: 500; }
+.admin-sidebar-brand { min-height: 64px; display: flex; align-items: center; gap: 10px; padding: 0 20px; border-bottom: 1px solid var(--border); font: 400 18px var(--font-serif); color: var(--ink); white-space: nowrap; }
+.admin-sidebar-brand > .anticon { color: var(--accent); }
+.ops-admin-shell > .ant-layout-sider { background: var(--card); border-right: 1px solid var(--border); }
+.ops-admin-shell .ant-menu { background: transparent; border-inline-end: 0 !important; }
+.admin-header-title { display: flex; align-items: center; gap: 12px; color: var(--muted); font-size: 13px; }
+.admin-main { margin: 0; padding: 32px 28px; min-width: 0; }
+.ops-admin-shell .ops-admin-content { max-width: 1080px; }
+.ops-admin-shell .ops-panel.ant-card { background: var(--card); border: 0; border-radius: 0; box-shadow: none; }
+.ops-admin-shell .ops-panel > .ant-card-body { padding: 20px 0; }
+.ops-admin-shell .ops-panel > .ant-card-head { padding-inline: 0; }
+.ops-admin-toolbar h3.ant-typography { font: 500 27px/1.4 var(--font-ui); }
+.ops-admin-toolbar .ant-typography-secondary { font-size: 13px; }
+.ops-admin-shell .ant-table-thead > tr > th { background: var(--bg-hover); font-weight: 500; font-size: 13px; }
+.ops-admin-shell .ant-statistic-content { font-size: 28px; }
+@media (max-width: 991px) {
+  .ops-admin-shell > .ant-layout-sider { position: absolute; top: 64px; left: 0; z-index: 100; min-height: calc(100dvh - 64px); }
+  .ops-admin-shell .admin-sidebar-brand { display: none; }
+}
+@media (max-width: 760px) {
+  :is(.tasks-page, .usage-page) > main.auxiliary-content { padding: 24px 16px 40px !important; }
+  .task-filter-bar__refresh { flex-basis: 100%; margin-left: 14px; }
+  .task-row-actions .ant-btn { min-height: 44px; }
+  .usage-page .ops-metric-grid .ant-col:nth-child(2) .ops-metric-card { border-right: 0; }
+  .usage-page .ops-metric-grid .ant-col:nth-child(3) .ant-card-body { padding-left: 0; }
+  .usage-page .ops-metric-card .ant-card-body { min-height: 86px; padding-inline: 16px; }
+  .usage-page .ops-metric-value { font-size: 28px; }
+  .admin-main { padding: 24px 16px; }
+  .ops-admin-shell .app-header__back > span:not(.ant-btn-icon) { display: none; }
+  .ops-admin-shell .app-header__left { gap: 8px; flex: 1 1 0; }
+  .ops-admin-shell .app-header { flex-wrap: nowrap; }
+  .admin-header-title > span { display: none; }
+}

@@ -15,7 +15,7 @@ import {
   Modal,
   Progress,
   Tooltip,
-  Badge,
+  Dropdown,
   type TableColumnsType,
 } from "antd";
 import {
@@ -26,9 +26,10 @@ import {
   CheckCircleOutlined,
   CloseCircleOutlined,
   StopOutlined,
-  HistoryOutlined,
+  MoreOutlined,
 } from "@ant-design/icons";
 
+import PageHeading from "@/components/PageHeading";
 import AppHeader, { useHeaderTheme } from "@/components/AppHeader";
 import { useNavigation } from "@/context/NavigationContext";
 import { backDestinationKey } from "@/utils/backDestination";
@@ -177,8 +178,6 @@ export default function BackgroundTasksPage() {
   const bgColor = colors.bgColor;
   const bgLinear = colors.bgLinear;
   const bgRadial = colors.bgRadial;
-  const textColor = colors.textColor;
-  const cardBg = colors.cardBg;
   const primaryColor = colors.primaryColor;
   const secondaryTextColor = colors.secondaryTextColor;
 
@@ -309,41 +308,30 @@ export default function BackgroundTasksPage() {
     {
       title: t("tasks_table_actions"),
       key: "actions",
-      render: (_: unknown, record: TaskWithProgress) => (
-        <Space direction="vertical" size={4} align="start">
-          {taskActions(record)}
-          <Space size={4}><Button type="link" size="small" onClick={() => openDetail(record)}>
-            {t("tasks_action_view")}
-          </Button>
-          {(record.status === "pending" || record.status === "running") && (
-            <Button
-              type="link"
-              size="small"
-              danger
-              onClick={() => handleCancel(record.id)}
-            >
-              {t("tasks_action_cancel")}
-            </Button>
-          )}
-          {record.status !== "pending" && record.status !== "running" && (
-            <Button
-              type="link"
-              size="small"
-              danger
-              onClick={() => setConfirmDeleteId(record.id)}
-            >
-              {t("tasks_action_delete")}
-            </Button>
-          )}
-          </Space>
-        </Space>
-      ),
+      render: (_: unknown, record: TaskWithProgress) => {
+        const canRetry = ["failed", "cancelled"].includes(record.status);
+        const hasResult = resultChapters(record).length > 0;
+        const running = ["pending", "running"].includes(record.status);
+        return <div className="task-row-actions">
+          {canRetry && record.retryable ? <Button size="small" loading={retrying === record.id} disabled={retrying !== null && retrying !== record.id} onClick={() => void retry(record)}>{t("tasks_retry")}</Button>
+            : hasResult ? <Button size="small" onClick={() => nav(resultLink(record))}>{t("tasks_open_result")}</Button>
+            : canRetry ? <Tooltip title={t("tasks_legacy_retry")}><Button size="small" onClick={() => nav(resultLink(record))}>{t("tasks_return_work")}</Button></Tooltip>
+            : <Button size="small" onClick={() => openDetail(record)}>{t("tasks_action_view")}</Button>}
+          <Dropdown trigger={["click"]} menu={{ items: [
+            { key: "detail", label: t("tasks_action_view"), onClick: () => openDetail(record) },
+            ...(canRetry && record.retryable && hasResult ? [{ key: "result", label: t("tasks_open_result"), onClick: () => nav(resultLink(record)) }] : []),
+            ...(canRetry ? [{ key: "settings", label: t("tasks_fix_settings"), onClick: () => nav("/settings") }] : []),
+            { key: "remove", label: t(running ? "tasks_action_cancel" : "tasks_action_delete"), danger: true,
+              onClick: () => running ? void handleCancel(record.id) : setConfirmDeleteId(record.id) },
+          ] }}><Button type="text" size="small" icon={<MoreOutlined />} aria-label={`${record.title || `#${record.id}`} · ${t("dashboard_more")}`} /></Dropdown>
+        </div>;
+      },
       width: 230,
     },
   ];
 
   return (
-    <Layout className="management-page"
+    <Layout className="management-page tasks-page"
       style={{
         minHeight: "100vh",
         background: bgColor,
@@ -354,34 +342,11 @@ export default function BackgroundTasksPage() {
       <AppHeader
         back={{ label: t(backDestinationKey(lastValidPage)), onClick: goBackSmart }}
         showAssistant
-        leftContent={
-          <div style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
-            <HistoryOutlined style={{ fontSize: "1.75rem", color: primaryColor }} />
-            <Title level={3} style={{
-              margin: 0,
-              fontFamily: 'Inter, system-ui, sans-serif',
-              color: textColor,
-              fontSize: "1.35rem",
-              transition: "color 0.3s ease",
-            }}>
-              {t("nav_background_tasks")}
-            </Title>
-            {runningCount > 0 && (
-              <Badge count={runningCount} showZero><div /></Badge>
-            )}
-          </div>
-        }
-        extraActions={
-          <>
-            <Button icon={<ReloadOutlined />} onClick={() => { setLoading(true); void loadTasks(); }} loading={loading} size="large" style={{ height: 40 }}>
-              {t("common_refresh")}
-            </Button>
-          </>
-        }
+        showNavigation
         disabledMenuItem="tasks"
       />
 
-      <Content
+      <Content className="auxiliary-content"
         style={{
           padding: "2rem",
           maxWidth: 1200,
@@ -401,44 +366,16 @@ export default function BackgroundTasksPage() {
           />
         )}
 
-        <div className="tasks-summary" aria-label={t("tasks_summary")}>
-          {[["tasks_stat_running", runningCount], ["tasks_stat_completed", completedCount], ["tasks_stat_failed", failedCount], ["tasks_stat_total", tasks.length]].map(([label, value]) => <div key={label}><span>{t(String(label))}</span><strong>{value}</strong></div>)}
-        </div>
+        <PageHeading title={t("nav_background_tasks")} description={t("workspace_task_scope")} actions={
+          <Button icon={<ReloadOutlined />} onClick={() => { setLoading(true); void loadTasks(); }} loading={loading}>{t("common_refresh")}</Button>
+        } />
         <div className="task-filter-bar" role="group" aria-label={t("tasks_list_title")}>
-          {["all", "active", "failed", "completed"].map((filter) => <button key={filter} aria-pressed={taskFilter === filter} onClick={() => setTaskFilter(filter)}>{t(`workspace_task_${filter}`)}</button>)}
+          {["all", "active", "failed", "completed"].map((filter) => <button type="button" key={filter} aria-pressed={taskFilter === filter} onClick={() => setTaskFilter(filter)}>
+            {t(`workspace_task_${filter}`)} <span>{filter === "all" ? tasks.length : filter === "active" ? tasks.filter(task => ["running", "pending", "paused"].includes(task.status)).length : filter === "failed" ? failedCount : completedCount}</span>
+          </button>)}
+          {runningCount > 0 && <span className="task-filter-bar__refresh">{t("tasks_auto_refresh")}</span>}
         </div>
-        <p className="workspace-hint">{t("workspace_task_scope")}</p>
-
-
-        <Card
-          style={{
-            borderRadius: 16,
-            border: "none",
-            boxShadow: colors.isDark ? "0 4px 6px rgba(0, 0, 0, 0.3)" : "0 4px 6px rgba(28, 25, 23, 0.06)",
-            background: cardBg,
-            transition: "background-color 0.3s ease, box-shadow 0.3s ease",
-          }}
-          title={
-            <Space>
-              <Title
-                level={4}
-                style={{
-                  margin: 0,
-                  fontFamily: 'Inter, system-ui, sans-serif',
-                  color: textColor,
-                  transition: "color 0.3s ease",
-                }}
-              >
-                {t("tasks_list_title")}
-              </Title>
-              {runningCount > 0 && (
-                <Tag color="processing">
-                  {t("tasks_auto_refresh")}
-                </Tag>
-              )}
-            </Space>
-          }
-        >
+        <Card className="tasks-table-surface">
           <Spin spinning={loading}>
             {!loading && tasks.length === 0 ? (
               <div

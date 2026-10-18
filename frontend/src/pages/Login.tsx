@@ -1,34 +1,16 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import {
-  Form,
-  Input,
-  Button,
-  Card,
-  Typography,
-  Alert,
-  Layout,
-  Row,
-  Col,
-  message,
-  Dropdown,
-} from "antd";
-import {
-  UserOutlined,
-  LockOutlined,
-  BookOutlined,
-  GlobalOutlined,
-} from "@ant-design/icons";
+import { Form, Input, Button, Alert, App as AntApp } from "antd";
+import { UserOutlined, LockOutlined } from "@ant-design/icons";
+import AuthLayout from "@/components/AuthLayout";
 import { apiErrorMessage } from "@/api/client";
 import { useAuth } from "@/context/AuthContext";
 import { useI18n } from "@/i18n";
 
-const { Title, Text } = Typography;
-const { Content } = Layout;
-
 export default function Login() {
   const { user, login } = useAuth();
-  const { t, setLanguage, isZh } = useI18n();
+  const { t } = useI18n();
+  const { message } = AntApp.useApp();
   const nav = useNavigate();
   const [form] = Form.useForm();
   const [loading, setLoading] = useState(false);
@@ -37,19 +19,6 @@ export default function Login() {
   useEffect(() => {
     if (user) nav("/", { replace: true });
   }, [user, nav]);
-
-  const languageMenuItems = [
-    {
-      key: "zh",
-      label: isZh ? "✓ 中文" : "中文",
-      onClick: () => setLanguage("zh"),
-    },
-    {
-      key: "en",
-      label: !isZh ? "✓ English" : "English",
-      onClick: () => setLanguage("en"),
-    },
-  ];
 
   const onFinish = async (values: { email: string; password: string }) => {
     setErrorMsg("");
@@ -65,212 +34,23 @@ export default function Login() {
     }
   };
 
-  return (
-    <Layout
-      style={{
-        minHeight: "100vh",
-        background: "linear-gradient(135deg, #f5f0e8 0%, #e6dfd8 100%)",
-        backgroundImage: `
-          radial-gradient(ellipse 120% 80% at 50% -20%, #faf9f5 0%, transparent 55%),
-          linear-gradient(180deg, #e6dfd8 0%, #f5f0e8 35%)
-        `,
-      }}
-    >
-      <div
-        style={{
-          position: "absolute",
-          top: "1rem",
-          right: "1rem",
-          zIndex: 100,
-        }}
-      >
-        <Dropdown menu={{ items: languageMenuItems }} placement="bottomRight">
-          <Button type="text" icon={<GlobalOutlined />} size="large">
-            {isZh ? "中文" : "EN"}
-          </Button>
-        </Dropdown>
-      </div>
-
-      <Content
-        style={{
-          display: "flex",
-          justifyContent: "center",
-          alignItems: "center",
-          padding: "2rem 1rem",
-        }}
-      >
-        <Row gutter={[32, 32]} align="middle" style={{ maxWidth: 1200, width: "100%" }}>
-          <Col xs={24} lg={14}>
-            <div style={{ padding: "0 1rem" }}>
-              <div
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: "0.75rem",
-                  marginBottom: "1.5rem",
-                }}
-              >
-                <BookOutlined
-                  style={{
-                    fontSize: "2.5rem",
-                    color: "#cc785c",
-                  }}
-                />
-                <Title
-                  level={1}
-                  style={{
-                    margin: 0,
-                    fontFamily: '"Noto Serif SC", "DM Serif Display", Georgia, serif',
-                    color: "#141413",
-                    fontSize: "2.25rem",
-                  }}
-                >
-                  {t("app_name")}
-                </Title>
-              </div>
-              <Title
-                level={2}
-                style={{
-                  marginBottom: "1rem",
-                  fontFamily: '"Source Sans 3", system-ui, sans-serif',
-                  fontWeight: 600,
-                  color: "#141413",
-                  fontSize: "1.5rem",
-                }}
-              >
-                {t("login_welcome_subtitle")}
-              </Title>
-              <Text
-                style={{
-                  fontSize: "1rem",
-                  color: "#6c6a64",
-                  lineHeight: 1.8,
-                }}
-              >
-                {t("login_welcome_desc")}
-              </Text>
-            </div>
-          </Col>
-
-          <Col xs={24} lg={10}>
-            <Card
-              bordered={false}
-              style={{
-                borderRadius: 16,
-                boxShadow:
-                  "0 4px 6px rgba(28, 25, 23, 0.06), 0 10px 15px rgba(28, 25, 23, 0.03)",
-                background: "#faf9f5",
-              }}
-            >
-              <div
-                style={{
-                  textAlign: "center",
-                  marginBottom: "1.5rem",
-                }}
-              >
-                <Title
-                  level={3}
-                  style={{
-                    margin: 0,
-                    fontFamily: '"Noto Serif SC", "DM Serif Display", Georgia, serif',
-                    color: "#141413",
-                  }}
-                >
-                  {t("login_title")}
-                </Title>
-                <Text type="secondary" style={{ fontSize: "0.9rem" }}>
-                  {t("login_subtitle")}
-                </Text>
-              </div>
-
-              {errorMsg && (
-                <Alert
-                  message={t("login_failed")}
-                  description={errorMsg}
-                  type="error"
-                  showIcon
-                  style={{ marginBottom: "1rem" }}
-                />
-              )}
-
-              <Form
-                form={form}
-                name="login"
-                onFinish={onFinish}
-                layout="vertical"
-                size="large"
-              >
-                <Form.Item
-                  name="email"
-                  label={t("login_email")}
-                  rules={[
-                    { required: true, message: t("validation_email_required") },
-                    { type: "email", message: t("validation_email_invalid") },
-                  ]}
-                >
-                  <Input
-                    prefix={<UserOutlined style={{ color: "#78716c" }} />}
-                    placeholder={t("login_email_placeholder")}
-                    autoComplete="email"
-                    style={{ height: 44 }}
-                  />
-                </Form.Item>
-
-                <Form.Item
-                  name="password"
-                  label={t("login_password")}
-                  rules={[{ required: true, message: t("validation_password_required") }]}
-                >
-                  <Input.Password
-                    prefix={<LockOutlined style={{ color: "#78716c" }} />}
-                    placeholder={t("login_password_placeholder")}
-                    autoComplete="current-password"
-                    style={{ height: 44 }}
-                  />
-                </Form.Item>
-
-                <Form.Item style={{ marginBottom: 0 }}>
-                  <Button
-                    type="primary"
-                    htmlType="submit"
-                    loading={loading}
-                    block
-                    size="large"
-                    style={{
-                      height: 44,
-                      fontSize: "1rem",
-                      fontWeight: 600,
-                    }}
-                  >
-                    {t("login_button")}
-                  </Button>
-                </Form.Item>
-              </Form>
-
-              <div
-                style={{
-                  marginTop: "1.5rem",
-                  textAlign: "center",
-                  borderTop: "1px solid #e7e0d5",
-                  paddingTop: "1.5rem",
-                }}
-              >
-                <Text type="secondary">{t("login_no_account")}</Text>{" "}
-                <Link
-                  to="/register"
-                  style={{
-                    color: "#c2410c",
-                    fontWeight: 600,
-                    textDecoration: "none",
-                  }}
-                >
-                  {t("login_register_now")}
-                </Link>
-              </div>
-            </Card>
-          </Col>
-        </Row>
-      </Content>
-    </Layout>
-  );
+  return <AuthLayout title={t("login_title")} subtitle={t("login_subtitle")} footer={<>{t("login_no_account")} <Link to="/register">{t("login_register_now")}</Link></>}>
+      {errorMsg && <Alert title={t("login_failed")} description={errorMsg} type="error" showIcon />}
+      <Form form={form} name="login" onFinish={onFinish} layout="vertical" size="large">
+        <Form.Item name="email" label={t("login_email")} rules={[
+          { required: true, message: t("validation_email_required") },
+          { type: "email", message: t("validation_email_invalid") },
+        ]}>
+          <Input prefix={<UserOutlined aria-hidden="true" />} placeholder={t("login_email_placeholder")} autoComplete="email" />
+        </Form.Item>
+        <Form.Item name="password" label={t("login_password")} rules={[
+          { required: true, message: t("validation_password_required") },
+        ]}>
+          <Input.Password prefix={<LockOutlined aria-hidden="true" />} placeholder={t("login_password_placeholder")} autoComplete="current-password" />
+        </Form.Item>
+        <Form.Item style={{ marginBottom: 0 }}>
+          <Button type="primary" htmlType="submit" loading={loading} block>{t("login_button")}</Button>
+        </Form.Item>
+      </Form>
+    </AuthLayout>;
 }
