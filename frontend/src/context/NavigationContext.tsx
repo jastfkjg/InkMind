@@ -9,11 +9,23 @@ import {
   type ReactNode,
 } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
+import { useAuth } from "@/context/AuthContext";
 
-const MENU_PAGE_PATHS = ["/settings", "/usage", "/tasks", "/admin"];
+const RETURN_PAGE_KEY = "inkmind_navigation_return";
+type ReturnPage = { userId: number; path: string };
 
-function isMenuPage(pathname: string): boolean {
-  return MENU_PAGE_PATHS.some((path) => pathname.startsWith(path));
+function isWorkspacePage(pathname: string): boolean {
+  return pathname === "/" || /^\/novels\/\d+(?:\/|$)/.test(pathname);
+}
+
+function readReturnPage(userId: number): ReturnPage | null {
+  try {
+    const stored = JSON.parse(sessionStorage.getItem(RETURN_PAGE_KEY) ?? "null") as ReturnPage | null;
+    return stored?.userId === userId && typeof stored.path === "string" && isWorkspacePage(stored.path.split(/[?#]/)[0])
+      ? stored : null;
+  } catch {
+    return null;
+  }
 }
 
 type NavigationState = {
@@ -29,23 +41,38 @@ const NavigationContext = createContext<NavigationState | null>(null);
 export function NavigationProvider({ children }: { children: ReactNode }) {
   const location = useLocation();
   const nav = useNavigate();
+  const { user } = useAuth();
+  const userId = user?.id;
   const leaveGuard = useRef<(() => Promise<boolean>) | null>(null);
   const registerLeaveGuard = useCallback((guard: () => Promise<boolean>) => {
     leaveGuard.current = guard;
     return () => { if (leaveGuard.current === guard) leaveGuard.current = null; };
   }, []);
   const beforeLeave = useCallback(async () => leaveGuard.current ? leaveGuard.current() : true, []);
-  const [lastValidPage, setLastValidPage] = useState<string | null>(null);
+  const [returnPage, setReturnPage] = useState<ReturnPage | null>(null);
+  const lastValidPage = returnPage && returnPage.userId === userId ? returnPage.path : null;
   const [currentPath, setCurrentPath] = useState(location.pathname);
 
   useEffect(() => {
-    const pathname = location.pathname;
+    const { pathname, search, hash } = location;
     setCurrentPath(pathname);
 
-    if (!isMenuPage(pathname)) {
-      setLastValidPage(pathname);
+    if (userId === undefined) {
+      setReturnPage(null);
+      return;
     }
-  }, [location]);
+    if (isWorkspacePage(pathname)) {
+      const next = { userId, path: `${pathname}${search}${hash}` };
+      setReturnPage(next);
+      try {
+        sessionStorage.setItem(RETURN_PAGE_KEY, JSON.stringify(next));
+      } catch {
+        // Navigation still works in memory when browser storage is unavailable.
+      }
+    } else {
+      setReturnPage(previous => previous?.userId === userId ? previous : readReturnPage(userId));
+    }
+  }, [location, userId]);
 
   const goBackSmart = useCallback(() => {
     if (lastValidPage) {

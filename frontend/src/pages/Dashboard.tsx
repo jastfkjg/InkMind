@@ -164,7 +164,6 @@ export default function Dashboard() {
       <AppHeader
         showNavigation
         showAssistant
-        height={60}
         padding="0 1.5rem"
         onLogout={logout}
       />

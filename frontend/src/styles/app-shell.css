@@ -3,9 +3,11 @@
 .app-header__left { display: flex; align-items: center; gap: 20px; min-width: 0; }
 .app-header__actions { flex-shrink: 0; gap: 8px !important; }
 .app-header .app-header__brand { display: inline-flex; align-items: center; gap: 10px; height: 44px; padding: 0; color: var(--ink); font: 400 24px var(--font-serif); }
+.app-header .app-header__brand:not(:disabled):hover { background: transparent; color: var(--ink); }
 .app-header__brand .anticon { color: var(--accent); font-size: 19px; }
 .app-header__navigation { display: flex; align-self: stretch; align-items: stretch; gap: 22px; }
 .app-header__navigation .ant-btn { height: auto; min-height: 62px; padding: 0 1px; border-radius: 0; border: 0; border-bottom: 2px solid transparent; color: var(--muted); font-size: 13px; font-weight: 400; }
+.app-header__navigation .ant-btn:not(:disabled):is(:hover, :active) { background: transparent; color: var(--ink); }
 .app-header__navigation .ant-btn[aria-current="page"] { border-bottom-color: var(--accent); color: var(--ink); background: transparent; }
 .app-header--navigation .app-header__left { align-self: stretch; }
 .app-header--navigation .app-header__back { align-self: center; font-size: 13px; color: var(--muted); padding-inline: 0; }
@@ -27,12 +29,12 @@
 @media (max-width: 960px) {
   .app-header--navigation .app-header__preference { display: none; }
 }
-@media (max-width: 760px) {
+@media (max-width: 767px) {
   .app-header--navigation { flex-wrap: wrap; gap: 0 !important; padding: 8px 16px 0 !important; position: relative; }
   .app-header--navigation .app-header__left { display: flex; flex-wrap: wrap; flex: 1; width: 100%; gap: 0 12px; }
   .app-header--navigation .app-header__brand { height: 44px; font-size: 22px; margin-right: 110px; }
   .app-header--navigation .app-header__back { width: 28px; }
-  .app-header--navigation .app-header__actions { position: absolute; right: 16px; top: 12px; }
+  .app-header--navigation .app-header__actions { position: absolute; right: 16px; top: 8px; }
   .app-header__navigation { flex-basis: 100%; justify-content: space-between; gap: 8px; }
   .app-header__navigation .ant-btn { min-height: 44px; }
   .page-heading { align-items: flex-start; gap: 12px; margin-bottom: 24px; }

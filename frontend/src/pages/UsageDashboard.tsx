@@ -270,7 +270,7 @@ export default function UsageDashboard() {
       }}
     >
       <AppHeader
-        back={{ label: t(backDestinationKey(lastValidPage)), onClick: goBackSmart }}
+        back={lastValidPage?.startsWith("/novels/") ? { label: t(backDestinationKey(lastValidPage)), onClick: goBackSmart } : undefined}
         showAssistant
         showNavigation
         disabledMenuItem="usage"

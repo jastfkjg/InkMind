@@ -159,6 +159,12 @@ export default function AppHeader({
     ];
   }, [user?.is_admin, disabledMenuItem, t, nav, onLogout, logout, beforeLeave]);
 
+  const backButton = back && (
+    <Button type="text" className="app-header__back" icon={<ArrowLeftOutlined />} onClick={back.onClick} aria-label={back.label}>
+      {back.label}
+    </Button>
+  );
+
   return (
     <Header
       className={`app-header${showNavigation ? " app-header--navigation" : ""}`}
@@ -176,7 +182,7 @@ export default function AppHeader({
       }}
     >
       <div className="app-header__left">
-        {back && <Button type="text" className="app-header__back" icon={<ArrowLeftOutlined />} onClick={back.onClick} aria-label={back.label}>{back.label}</Button>}
+        {backButton}
         {showNavigation ? <>
           <Button type="text" className="app-header__brand" onClick={() => nav("/")}><BookOutlined aria-hidden="true" />{t("app_name")}</Button>
           <nav className="app-header__navigation" aria-label={t("ui_navigation")}>

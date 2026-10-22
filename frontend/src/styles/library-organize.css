@@ -1,5 +1,4 @@
 /* The library shares the manuscript's warm surfaces and compact navigation. */
-.dashboard-layout > .app-header { min-height: 60px; line-height: normal; }
 .dashboard-layout .library-brand { gap: 10px; }
 .dashboard-layout .library-brand .anticon { font-size: 20px; }
 .dashboard-layout .library-brand h3.ant-typography { font-size: 22px; font-weight: 500; }
@@ -96,7 +95,6 @@
   .dashboard-layout .library-items--list .library-item__progress { flex-wrap: wrap; }
 }
 @media (max-width: 767px) {
-  .dashboard-layout > .app-header { padding: 8px 16px !important; min-height: 60px !important; }
   .dashboard-layout .library-content { padding: 28px 16px 40px !important; }
   .dashboard-layout .library-heading { margin-bottom: 20px; gap: 12px; }
   .dashboard-layout .library-heading h1.ant-typography { font-size: 28px; }

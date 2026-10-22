@@ -340,7 +340,7 @@ export default function BackgroundTasksPage() {
       }}
     >
       <AppHeader
-        back={{ label: t(backDestinationKey(lastValidPage)), onClick: goBackSmart }}
+        back={lastValidPage?.startsWith("/novels/") ? { label: t(backDestinationKey(lastValidPage)), onClick: goBackSmart } : undefined}
         showAssistant
         showNavigation
         disabledMenuItem="tasks"

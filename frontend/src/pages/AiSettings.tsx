@@ -516,7 +516,7 @@ export default function AiSettings() {
 
   return (
     <Layout className="settings-page ai-settings-page">
-      <AppHeader back={{ label: t(backDestinationKey(lastValidPage)), onClick: goBackSmart }}
+      <AppHeader back={lastValidPage?.startsWith("/novels/") ? { label: t(backDestinationKey(lastValidPage)), onClick: goBackSmart } : undefined}
         showNavigation
         disabledMenuItem="settings" />
       <Content>
