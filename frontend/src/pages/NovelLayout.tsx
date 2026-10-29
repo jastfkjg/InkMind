@@ -123,7 +123,7 @@ export default function NovelLayout() {
 
   return (
     <Layout
-      className="novel-layout"
+      className={`novel-layout${writeTabActive ? " paper-ui" : ""}`}
       style={{
         minHeight: "100vh",
         backgroundColor: bgColor,

@@ -158,7 +158,7 @@ export default function Dashboard() {
   }
 
   return (
-    <Layout className="dashboard-layout" style={{ minHeight: "100vh", background: colors.bgColor }}>
+    <Layout className="dashboard-layout paper-ui" style={{ minHeight: "100vh", background: colors.bgColor }}>
       {modalContextHolder}
       {messageContextHolder}
       <AppHeader

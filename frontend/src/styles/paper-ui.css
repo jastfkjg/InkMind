@@ -1,0 +1,200 @@
+/* Warm paper skin for the library and writing page. Geometry stays in the
+   existing layout styles; this file only defines type, surfaces and states. */
+.paper-ui {
+  --paper-sheet: color-mix(in srgb, var(--bg) 92%, #fff);
+  --paper-surface: #f5f0e8;
+  --paper-sidebar: color-mix(in srgb, var(--paper-surface) 42%, var(--bg));
+  --paper-panel: color-mix(in srgb, var(--paper-surface) 32%, var(--paper-sheet));
+  --paper-selected: var(--bg-hover);
+  --paper-ink: var(--ink-soft);
+  --paper-body: color-mix(in srgb, var(--ink-soft) 80%, var(--muted));
+  --paper-muted: var(--muted);
+  --paper-border: color-mix(in srgb, var(--border) 86%, var(--bg));
+  --paper-rule: var(--border-soft);
+  --paper-accent-text: var(--accent-active);
+  --paper-accent-tint: color-mix(in srgb, var(--accent) 9%, var(--paper-sheet));
+  /* Keep the brand hue, with enough contrast for small white button labels. */
+  --paper-action: color-mix(in srgb, var(--accent) 20%, var(--accent-active));
+  --paper-title-font: "Noto Serif SC", "Songti SC", "STSong", "SimSun", var(--font-serif);
+}
+
+.theme--dark .paper-ui {
+  --paper-sheet: var(--bg);
+  --paper-surface: var(--bg-elevated);
+  --paper-sidebar: color-mix(in srgb, var(--bg-elevated) 35%, var(--bg));
+  --paper-panel: color-mix(in srgb, var(--bg-elevated) 65%, var(--bg));
+  --paper-ink: var(--ink);
+  --paper-body: var(--ink-soft);
+  --paper-border: var(--border);
+  --paper-accent-text: var(--accent-soft);
+  --paper-accent-tint: color-mix(in srgb, var(--accent) 14%, var(--paper-sheet));
+}
+
+/* Preserve the shared header's dimensions and controls, soften its edges. */
+.paper-ui > .app-header {
+  background: var(--paper-sheet) !important;
+  border-bottom-color: var(--paper-rule) !important;
+}
+
+.paper-ui :is(a, button, input, textarea):focus-visible {
+  outline-color: var(--paper-accent-text);
+}
+
+/* Library: familiar cards, lighter rules and an editorial title. */
+.paper-ui.dashboard-layout .library-heading h1.ant-typography {
+  font-family: var(--paper-title-font);
+  font-weight: 500;
+  color: var(--paper-ink);
+}
+
+.paper-ui.dashboard-layout .library-recent {
+  background: var(--paper-surface);
+}
+
+.paper-ui.dashboard-layout :is(.library-recent__main > a, .library-item__title > a) {
+  font-family: var(--paper-title-font);
+  color: var(--paper-ink);
+  letter-spacing: 0;
+}
+
+.paper-ui.dashboard-layout .library-item__description {
+  color: var(--paper-body);
+}
+
+.paper-ui.dashboard-layout .library-items--grid .library-item.ant-card {
+  background: var(--paper-sheet);
+  border-color: var(--paper-border);
+  transition: border-color 180ms ease, background-color 180ms ease, box-shadow 180ms ease;
+}
+
+.paper-ui.dashboard-layout .library-items--grid .library-item.ant-card:hover {
+  border-color: var(--border-hover);
+  box-shadow: 0 3px 14px var(--shadow-soft);
+}
+
+.paper-ui.dashboard-layout :is(.library-toolbar, .library-item__actions) {
+  border-color: var(--paper-rule);
+}
+
+.paper-ui.dashboard-layout :is(.library-heading > .ant-btn-default, .dashboard-controls > .ant-input-affix-wrapper, .library-view-switch) {
+  background: var(--paper-sheet);
+  border-color: var(--paper-border);
+}
+
+.paper-ui.dashboard-layout .dashboard-controls .ant-select {
+  --ant-select-selector-bg: var(--paper-sheet);
+  --ant-color-border: var(--paper-border);
+}
+
+.paper-ui.dashboard-layout .library-continue {
+  color: var(--paper-accent-text);
+}
+
+.paper-ui.dashboard-layout .library-recent > .ant-btn,
+.paper-ui.dashboard-layout .library-heading > .ant-btn-primary {
+  background: var(--paper-action);
+  border-color: var(--paper-action);
+  color: #fff;
+  transition: background-color 180ms ease, border-color 180ms ease, box-shadow 180ms ease;
+}
+
+.paper-ui.dashboard-layout .library-recent > .ant-btn:hover:not(:disabled),
+.paper-ui.dashboard-layout .library-heading > .ant-btn-primary:hover:not(:disabled) {
+  background: var(--accent-active);
+  border-color: var(--accent-active);
+}
+
+/* Writing: the manuscript stays unboxed; context has a softer paper tone. */
+.paper-ui .write-layout {
+  --write-canvas: var(--paper-sheet);
+  --write-surface-soft: var(--paper-surface);
+  --write-surface: var(--paper-selected);
+  --write-ink: var(--paper-ink);
+  --write-body: var(--paper-body);
+  --write-muted: var(--paper-muted);
+  --write-hairline: var(--paper-border);
+  --write-hairline-soft: var(--paper-rule);
+}
+
+.paper-ui .write-layout .write-chapter-pane {
+  background: var(--paper-sidebar);
+  border-right-color: var(--paper-rule);
+}
+
+.paper-ui .write-layout .chapter-item {
+  color: var(--paper-body);
+  transition: color 150ms ease, background-color 150ms ease;
+}
+
+.paper-ui .write-layout .chapter-item.active {
+  background: var(--paper-selected);
+}
+
+.paper-ui .write-layout .chapter-item.active .chapter-item__title {
+  font-weight: 500;
+}
+
+.paper-ui .write-layout .write-chapter-search {
+  background: var(--paper-sheet);
+  border-color: var(--paper-border);
+}
+
+.paper-ui .write-layout .editor-title--improved {
+  font-family: var(--paper-title-font);
+  font-weight: 400;
+  color: var(--paper-ink);
+}
+
+.paper-ui .write-layout .write-stage > :is(.write-ai-drawer, .write-reference-panel, .write-assistant-dock, .write-evaluate-panel, .write-selection-result-float) {
+  background: var(--paper-panel);
+  border-color: var(--paper-border);
+}
+
+.paper-ui .write-layout :is(.write-command-panel .write-ai-drawer-head, .write-operation-context) {
+  background: transparent;
+}
+
+.paper-ui .write-layout :is(.write-ai-drawer-titleblock > strong, .write-evaluate-panel__title > strong) {
+  color: var(--paper-ink);
+}
+
+.paper-ui .write-layout :is(.write-ai-drawer, .write-reference-panel) :is(.textarea, .input, .select) {
+  background: var(--paper-sheet);
+  border-color: var(--paper-border);
+  box-shadow: none;
+}
+
+.paper-ui .write-layout :is(.write-ai-drawer, .write-reference-panel) :is(.textarea, .input, .select):focus-visible {
+  border-color: var(--paper-accent-text);
+}
+
+.paper-ui .write-layout .write-workspace-toolbar :is(.write-ai-quickbtn, .btn, .write-icon-btn) {
+  transition: color 150ms ease, background-color 150ms ease, border-color 150ms ease;
+}
+
+.paper-ui .write-layout .write-ai-quickbtn:is(.is-primary, .is-active),
+.paper-ui .write-layout .write-workspace-toolbar__actions .btn.is-active {
+  color: var(--paper-accent-text);
+  background: var(--paper-accent-tint);
+}
+
+.paper-ui .write-layout .btn-primary {
+  background: var(--paper-action);
+  border-color: var(--paper-action);
+  color: #fff;
+}
+
+.paper-ui .write-layout .btn-primary:hover:not(:disabled) {
+  background: var(--write-accent-active);
+  border-color: var(--write-accent-active);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .paper-ui.dashboard-layout .library-items--grid .library-item.ant-card,
+  .paper-ui.dashboard-layout .library-recent > .ant-btn,
+  .paper-ui.dashboard-layout .library-heading > .ant-btn-primary,
+  .paper-ui .write-layout .chapter-item,
+  .paper-ui .write-layout .write-workspace-toolbar :is(.write-ai-quickbtn, .btn, .write-icon-btn) {
+    transition: none;
+  }
+}
