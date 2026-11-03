@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useState } from "react";
+import { memo, useEffect, useId, useMemo, useRef, useState } from "react";
 import { SettingOutlined } from "@ant-design/icons";
 import { useI18n } from "@/i18n";
 import type { LineHeightId, LineWidthId, WriteBodyFontSizeId, TypewriterModeId } from "./types";
@@ -28,6 +28,12 @@ const WRITE_BODY_FONT_SIZE_LABEL_KEYS: Record<WriteBodyFontSizeId, string> = {
 };
 const WRITE_BODY_FONT_SIZE_KEY = "inkmind_write_body_font_size";
 const LEGACY_BODY_FONT_SIZE_PX_KEY = "inkmind_write_body_font_size_px";
+
+const READING_PRESETS = [
+  { id: "writing", labelKey: "write_reading_preset_writing", fontSizeId: "md", lineHeightId: "normal" },
+  { id: "reading", labelKey: "write_reading_preset_reading", fontSizeId: "lg", lineHeightId: "relaxed" },
+  { id: "proofreading", labelKey: "write_reading_preset_proofreading", fontSizeId: "sm", lineHeightId: "compact" },
+] as const;
 
 function nearestFontSizeId(px: number): WriteBodyFontSizeId {
   let best = WRITE_BODY_FONT_SIZE_IDS[0];
@@ -152,6 +158,11 @@ export default memo(function EditorSettings({ settings, sidebarToolsRef, sidebar
   const [lineHeightMenuOpen, setLineHeightMenuOpen] = useState(false);
   const [lineWidthMenuOpen, setLineWidthMenuOpen] = useState(false);
   const [toolsOpen, setToolsOpen] = useState(false);
+  const [customOpen, setCustomOpen] = useState(false);
+  const settingsRootRef = useRef<HTMLDivElement>(null);
+  const settingsButtonRef = useRef<HTMLButtonElement>(null);
+  const settingsId = useId();
+  const activePreset = READING_PRESETS.find((preset) => preset.fontSizeId === bodyFontSizeId && preset.lineHeightId === lineHeightId);
 
   const LINE_HEIGHTS = useMemo(
     () => LINE_HEIGHT_IDS.map((id) => ({ id, label: t(LINE_HEIGHT_LABEL_KEYS[id]), value: LINE_HEIGHT_VALUES[id] })),
@@ -170,9 +181,10 @@ export default memo(function EditorSettings({ settings, sidebarToolsRef, sidebar
   const currentBodyFontSize = WRITE_BODY_FONT_SIZES.find((x) => x.id === bodyFontSizeId) ?? WRITE_BODY_FONT_SIZES[2];
 
   useEffect(() => {
-    if (!sizeMenuOpen && !lineHeightMenuOpen && !lineWidthMenuOpen) return;
+    if (!toolsOpen) return;
     const handleClick = (e: MouseEvent) => {
-      if (sidebarToolsRef.current && !sidebarToolsRef.current.contains(e.target as Node)) {
+      if (settingsRootRef.current && !settingsRootRef.current.contains(e.target as Node)) {
+        setToolsOpen(false);
         setSizeMenuOpen(false);
         setLineHeightMenuOpen(false);
         setLineWidthMenuOpen(false);
@@ -180,6 +192,11 @@ export default memo(function EditorSettings({ settings, sidebarToolsRef, sidebar
     };
     const handleKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
+        e.stopPropagation();
+        if (!sizeMenuOpen && !lineHeightMenuOpen && !lineWidthMenuOpen) {
+          setToolsOpen(false);
+          settingsButtonRef.current?.focus();
+        }
         setSizeMenuOpen(false);
         setLineHeightMenuOpen(false);
         setLineWidthMenuOpen(false);
@@ -191,7 +208,7 @@ export default memo(function EditorSettings({ settings, sidebarToolsRef, sidebar
       document.removeEventListener("mousedown", handleClick);
       document.removeEventListener("keydown", handleKey);
     };
-  }, [sizeMenuOpen, lineHeightMenuOpen, lineWidthMenuOpen, sidebarToolsRef]);
+  }, [toolsOpen, sizeMenuOpen, lineHeightMenuOpen, lineWidthMenuOpen]);
 
   useEffect(() => {
     if (focusMode) {
@@ -201,7 +218,7 @@ export default memo(function EditorSettings({ settings, sidebarToolsRef, sidebar
   }, [focusMode]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
-    <div className="write-sidenav-toggle">
+    <div className="write-sidenav-toggle" ref={settingsRootRef}>
       <button
         type="button"
         className={`write-icon-btn${sidebarAutoCollapsed && !sidebarOpen ? " is-auto-collapsed" : ""}`}
@@ -216,13 +233,39 @@ export default memo(function EditorSettings({ settings, sidebarToolsRef, sidebar
           <span /><span /><span />
         </span>
       </button>
-      <button type="button" className="write-icon-btn" title={t("write_editor_settings")} aria-label={t("write_editor_settings")} aria-expanded={toolsOpen} onClick={() => setToolsOpen((value) => !value)}>
+      <button ref={settingsButtonRef} type="button" className="write-icon-btn" title={t("write_editor_settings")} aria-label={t("write_editor_settings")} aria-expanded={toolsOpen} aria-haspopup="dialog" aria-controls={settingsId} onClick={() => setToolsOpen((value) => !value)}>
         <SettingOutlined aria-hidden="true" />
       </button>
       <button type="button" className={`write-icon-btn write-focus-btn${focusMode ? " is-active" : ""}`} title={focusMode ? t("write_exit_focus_mode_shortcut") : t("write_focus_mode_shortcut")} aria-label={t("write_focus_mode")} aria-pressed={focusMode} onClick={() => setFocusMode((value) => !value)}>
         <span className="write-focus-icon" aria-hidden><span /><span /><span /><span /></span>
       </button>
-      <div className="write-sidenav-tools" ref={sidebarToolsRef} hidden={!toolsOpen}>
+      <div className="write-sidenav-tools write-reading-popover" id={settingsId} role="dialog" aria-label={t("write_editor_settings")} ref={sidebarToolsRef} hidden={!toolsOpen}>
+        <div className="write-reading-presets" role="radiogroup" aria-label={t("write_reading_presets")}>
+          {READING_PRESETS.map((preset) => (
+            <label key={preset.id} className={`write-reading-preset${activePreset?.id === preset.id ? " is-active" : ""}`}>
+              <input type="radio" name={`${settingsId}-preset`} checked={activePreset?.id === preset.id} onChange={() => {
+                setBodyFontSizeId(preset.fontSizeId);
+                setLineHeightId(preset.lineHeightId);
+                setCustomOpen(false);
+                setSizeMenuOpen(false);
+                setLineHeightMenuOpen(false);
+                setLineWidthMenuOpen(false);
+              }} />
+              <span>{t(preset.labelKey)}</span>
+              <small>{WRITE_BODY_FONT_SIZE_PX[preset.fontSizeId]}px · {LINE_HEIGHT_VALUES[preset.lineHeightId].toLocaleString("en", { minimumFractionDigits: 1, maximumFractionDigits: 2 })}</small>
+            </label>
+          ))}
+        </div>
+        <button type="button" className={`write-reading-custom-toggle${!activePreset ? " is-active" : ""}`} aria-expanded={customOpen} aria-controls={`${settingsId}-custom`} onClick={() => {
+          setCustomOpen((value) => !value);
+          setSizeMenuOpen(false);
+          setLineHeightMenuOpen(false);
+          setLineWidthMenuOpen(false);
+        }}>
+          <span>{t("write_reading_custom")}</span>
+          <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d={customOpen ? "M3 8.5l4-4 4 4" : "M3 5.5l4 4 4-4"} /></svg>
+        </button>
+        <div className="write-reading-custom" id={`${settingsId}-custom`} hidden={!customOpen}>
         {layoutControls}
         <div className="write-size-picker">
           <button
@@ -368,6 +411,7 @@ export default memo(function EditorSettings({ settings, sidebarToolsRef, sidebar
             <path d="M6 5V3.5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1V5" />
           </svg>
         </button>
+        </div>
       </div>
     </div>
   );

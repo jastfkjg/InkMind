@@ -44,7 +44,6 @@
 .write-operation-context > span { overflow-wrap: anywhere; }
 .write-operation-context small { font-size: 12px; }
 .write-operation-context .write-retry-save { font-size: inherit; }
-.write-ai-quickbtn.is-primary { background: var(--write-surface); border-color: var(--write-hairline); color: var(--write-accent-active); }
 .write-reference-panel { position: fixed; z-index: 880; right: 24px; top: 96px; bottom: 24px; width: min(380px, calc(100vw - 48px)); display: flex; flex-direction: column; border: 1px solid var(--write-hairline); border-radius: 12px; background: var(--write-canvas); color: var(--write-ink); overflow: hidden; }
 .write-reference-panel[hidden], .write-assistant-dock[hidden] { display: none; }
 .reference-tabs { display: flex; padding: 8px 16px; gap: 6px; border-bottom: 1px solid var(--write-hairline); }

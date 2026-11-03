@@ -41,6 +41,7 @@ import type { Chapter, ChapterVersion, ChapterVersionDiff, LlmProvidersResponse,
 import { normalizeBodyParagraphIndent } from "@/utils/bodyParagraphIndent";
 import { getCaretViewportPoint } from "@/utils/textareaCaretViewport";
 import EditorSettings, { useEditorSettings } from "@/components/write/EditorSettings";
+import WritingSaveStatus, { type SaveStatus } from "@/components/write/WritingSaveStatus";
 import { useWritingLayout } from "@/components/write/useWritingLayout";
 import WritingLayoutControls, { WritingPaneResizeHandle } from "@/components/write/WritingLayoutControls";
 import "@/styles/writing-layout.css";
@@ -175,7 +176,6 @@ export default function NovelWrite() {
   selectionRangeRef.current = selectionRange;
   const [err, setErr] = useState("");
 
-  type SaveStatus = "saved" | "saving" | "unsaved" | "error";
   const [saveStatus, setSaveStatus] = useState<SaveStatus>("saved");
   const [editorChapterId, setEditorChapterId] = useState<number | null>(null);
   const [recoveryDraft, setRecoveryDraft] = useState<WritingDraft | null>(null);
@@ -1818,7 +1818,8 @@ export default function NovelWrite() {
             <div className="write-ai-quickbar" aria-label={t("write_ai_quickbar_label")}>
               <button
                 type="button"
-                className={`write-ai-quickbtn${!hasBody ? " is-primary" : ""}${rightTool === "generate" ? " is-active" : ""}`}
+                className={`write-ai-quickbtn${rightTool === "generate" ? " is-active" : ""}`}
+                aria-pressed={rightTool === "generate"}
                 disabled={!hasLlm || busy}
                 onClick={() => setRightTool("generate")}
               >
@@ -1828,6 +1829,7 @@ export default function NovelWrite() {
               <button
                 type="button"
                 className={`write-ai-quickbtn${rightTool === "rewrite" ? " is-active" : ""}`}
+                aria-pressed={rightTool === "rewrite"}
                 disabled={!hasLlm || busy || !hasBody}
                 onClick={() => setRightTool("rewrite")}
               >
@@ -1836,7 +1838,8 @@ export default function NovelWrite() {
               </button>
               <button
                 type="button"
-                className={`write-ai-quickbtn${hasBody ? " is-primary" : ""}${rightTool === "append" ? " is-active" : ""}`}
+                className={`write-ai-quickbtn${rightTool === "append" ? " is-active" : ""}`}
+                aria-pressed={rightTool === "append"}
                 disabled={!hasLlm || busy}
                 onClick={() => setRightTool("append")}
               >
@@ -2011,12 +2014,7 @@ export default function NovelWrite() {
                 ) : null}
                 <div className="write-editor-footer">
                   <div className="write-editor-status">
-                    <span className={`write-save-status write-save-status--${isPreviewMode ? "preview" : saveStatus}`} role="status" aria-live="polite">
-                      {!isPreviewMode && saveStatus === "saving" && <span className="write-save-dot write-save-dot--saving" aria-hidden />}
-                      {!isPreviewMode && saveStatus === "saved" && <span className="write-save-dot write-save-dot--saved" aria-hidden />}
-                      {(isPreviewMode || saveStatus === "unsaved") && <span className="write-save-dot write-save-dot--unsaved" aria-hidden />}
-                      {isPreviewMode ? t("write_preview_not_saved") : busy ? t("write_ai_working") : saveStatus === "error" ? t("write_save_failed") : saveStatus === "saving" ? t("write_saving") : saveStatus === "saved" ? t("write_saved") : t("write_save_pending")}
-                    </span>
+                    <WritingSaveStatus status={saveStatus === "saved" && hasUnsavedChanges ? "unsaved" : saveStatus} savedAt={chapters.find((chapter) => chapter.id === activeId)?.updated_at} preview={isPreviewMode} busy={busy} />
                     {saveStatus === "error" && !busy && !isPreviewMode && (
                       <button type="button" className="write-retry-save" onClick={() => {
                         setErr(""); void flushSave().catch((error) => setErr(apiErrorMessage(error)));

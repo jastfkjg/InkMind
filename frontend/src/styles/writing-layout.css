@@ -10,9 +10,9 @@
 .write-layout .write-workspace-toolbar__actions .btn { height: 34px; padding: 0 10px; font-size: 13px; font-weight: 500; border-color: transparent; background: transparent; color: var(--write-muted); box-shadow: none; }
 .write-layout .write-ai-quickbtn:hover:not(:disabled),
 .write-layout .write-workspace-toolbar__actions .btn:hover { transform: none; color: var(--write-ink); background: var(--write-surface); }
-.write-layout .write-ai-quickbtn:is(.is-primary, .is-active),
+.write-layout .write-ai-quickbtn.is-active,
 .write-layout .write-workspace-toolbar__actions .btn.is-active { color: var(--write-accent-active); background: color-mix(in srgb, var(--write-accent) 10%, var(--write-canvas)); }
-.write-layout.write-theme--dark .write-ai-quickbtn:is(.is-primary, .is-active),
+.write-layout.write-theme--dark .write-ai-quickbtn.is-active,
 .write-layout.write-theme--dark .write-workspace-toolbar__actions .btn.is-active { color: var(--accent-soft); }
 .write-layout .write-icon-hamburger { width: 17px; height: 14px; }
 .write-layout .write-icon-hamburger > span { height: 1.5px; }
@@ -46,6 +46,31 @@
 .write-editor-status { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; min-width: 0; }
 .write-layout .write-save-status, .write-layout .write-meta-word-stat { font-size: 12px; }
 .write-layout .write-history-btn { border-color: transparent; font-size: 12px; font-weight: 400; }
+
+/* Reading presets live in the existing settings popover, above custom controls. */
+.write-layout .write-workspace-toolbar .write-sidenav-toggle:has(.write-reading-popover:not([hidden])) { z-index: 890; }
+.write-layout .write-workspace-toolbar .write-sidenav-tools.write-reading-popover {
+  width: 280px;
+  max-width: calc(100vw - 64px);
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+  padding: 8px;
+  color: var(--write-body);
+}
+.write-reading-presets { display: grid; gap: 2px; }
+.write-reading-preset { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 8px; border-radius: 6px; cursor: pointer; font: 14px/1.5 var(--font-ui); }
+.write-reading-preset:hover, .write-reading-preset.is-active { background: var(--write-surface-soft); }
+.write-reading-preset input { margin: 0; accent-color: var(--write-accent-active); flex-shrink: 0; }
+.write-reading-preset small { margin-left: auto; color: var(--write-muted); font-size: 12px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.write-reading-preset:focus-within { outline: 2px solid var(--write-accent); outline-offset: -2px; }
+.write-reading-custom-toggle { display: flex; align-items: center; justify-content: space-between; min-height: 44px; padding: 8px; border: 0; border-top: 1px solid var(--write-hairline-soft); border-radius: 0; background: transparent; color: var(--write-muted); font: 13px/1.5 var(--font-ui); cursor: pointer; }
+.write-reading-custom-toggle:hover, .write-reading-custom-toggle.is-active { color: var(--write-ink); }
+.write-reading-custom { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; padding: 4px; }
+.write-reading-custom[hidden] { display: none; }
+.write-save-feedback { display: inline-flex; align-items: center; border-radius: 4px; color: var(--write-muted); font: 12px/1.5 var(--font-ui); white-space: nowrap; }
+.write-save-feedback:focus-visible { outline: 2px solid var(--write-accent); outline-offset: 3px; }
+.write-save-time { font-size: inherit; }
 
 /* A quiet table of contents, with enough room for real chapter titles. */
 .write-layout .write-left-head { padding: 8px 8px 12px; margin: 0; border: 0; min-height: 52px; }
@@ -156,6 +181,7 @@
 @media (prefers-reduced-motion: reduce) {
   .write-layout .write-ai-quickbtn, .write-layout .write-left-sidebar, .write-layout .write-body-field::before { transition: none; }
   .write-layout .write-summary-panel { animation: none; }
+  .write-layout .write-save-dot--saving { animation: none; }
 }
 
 /* Review keeps one manuscript surface and a compact change index. */

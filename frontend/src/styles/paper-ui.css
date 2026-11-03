@@ -172,7 +172,7 @@
   transition: color 150ms ease, background-color 150ms ease, border-color 150ms ease;
 }
 
-.paper-ui .write-layout .write-ai-quickbtn:is(.is-primary, .is-active),
+.paper-ui .write-layout .write-ai-quickbtn.is-active,
 .paper-ui .write-layout .write-workspace-toolbar__actions .btn.is-active {
   color: var(--paper-accent-text);
   background: var(--paper-accent-tint);
