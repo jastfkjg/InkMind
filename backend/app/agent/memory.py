@@ -5,9 +5,10 @@ from __future__ import annotations
 import re
 
 from sqlalchemy import and_, or_
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Query, Session
 
 from app.models import Character, Chapter, Novel
+from app.generation_limits import PREVIOUS_CHAPTER_ENDING_CHARS
 
 _BG_MAX = 2200
 _WRITING_STYLE_MAX = 700
@@ -74,16 +75,9 @@ class NovelMemory:
     def novel(self) -> Novel:
         return self._novel
 
-    def get_relevant_chapters(self, limit: int = _PREV_CHAPTER_COUNT) -> list[Chapter]:
-        """返回写作位置之前最近的概要；追加写作未指定边界时取全书末尾。"""
-        if limit <= 0:
-            return []
-        query = (
-            self._db.query(Chapter)
-            .filter(Chapter.novel_id == self._novel.id)
-            .filter(Chapter.summary.isnot(None))
-            .filter(Chapter.summary != "")
-        )
+    def _preceding_chapters_query(self) -> Query[Chapter]:
+        """Apply the same chronological boundary to summaries and prose endings."""
+        query = self._db.query(Chapter).filter(Chapter.novel_id == self._novel.id)
         anchor = self._before_chapter or self._through_chapter
         if anchor is not None:
             # Match the editor's (sort_order, id) order, including ties.
@@ -94,11 +88,26 @@ class NovelMemory:
             ))
         elif self._before_sort_order is not None:
             query = query.filter(Chapter.sort_order < self._before_sort_order)
-        return (
-            query.order_by(Chapter.sort_order.desc(), Chapter.id.desc())
-            .limit(limit)
-            .all()
-        )
+        return query.order_by(Chapter.sort_order.desc(), Chapter.id.desc())
+
+    def get_relevant_chapters(self, limit: int = _PREV_CHAPTER_COUNT) -> list[Chapter]:
+        """Return recent nonempty summaries before the writing position."""
+        if limit <= 0:
+            return []
+        return (self._preceding_chapters_query()
+                .filter(Chapter.summary.isnot(None), Chapter.summary != "")
+                .limit(limit).all())
+
+    def get_previous_chapter_ending(self) -> dict[str, str | int] | None:
+        """Use the immediate preceding chapter even if its summary is missing."""
+        chapter = self._preceding_chapters_query().first()
+        if chapter is None:
+            return None
+        return {
+            "id": chapter.id,
+            "title": chapter.title or "无标题",
+            "content": (chapter.content or "").strip()[-PREVIOUS_CHAPTER_ENDING_CHARS:],
+        }
 
     def get_relevant_characters(self, chapter_summary: str) -> list[Character]:
         """根据本章概要，通过关键词匹配召回可能登场的人物。
@@ -166,6 +175,12 @@ class NovelMemory:
             prev_block_lines.append(line)
         prev_block = "\n\n".join(prev_block_lines) if prev_block_lines else "（尚无其他章节概要）"
 
+        previous_ending = self.get_previous_chapter_ending()
+        ending_block = (
+            f"《{previous_ending['title']}》\n{previous_ending['content']}"
+            if previous_ending and previous_ending["content"] else "（无可用上章结尾）"
+        )
+
         relevant_chars = self.get_relevant_characters(chapter_summary)
         char_block_lines = []
         for char in relevant_chars:
@@ -190,6 +205,9 @@ class NovelMemory:
 
 【前文情节概要】
 {prev_block}
+
+【上章结尾原文（仅供衔接，不要重复）】
+{ending_block}
 
 【本章涉及人物】
 {char_block}

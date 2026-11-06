@@ -1,16 +1,16 @@
 from abc import ABC, abstractmethod
 from collections.abc import Iterator
 
-_DEFAULT_MAX_TOKENS = 8192
+from app.generation_limits import DEFAULT_WORD_COUNT
 
 
 def calc_max_tokens_from_word_count(word_count: int | None, *, language: str = "zh") -> int:
-    if not word_count or word_count <= 0:
-        return _DEFAULT_MAX_TOKENS
-    if language == "zh":
-        tokens = int(word_count * 1.8)
-    else:
-        tokens = int(word_count * 1.5)
+    # Generation entry points validate the target. This estimator also serves
+    # revisions of existing longer chapters, so retain its generic output cap.
+    target = word_count if word_count and word_count > 0 else DEFAULT_WORD_COUNT
+    ratio = 1.8 if language == "zh" else 1.5
+    # Allow the requested +/-10% prose tolerance and reserve JSON/title space.
+    tokens = int(target * ratio * 1.1) + 512
     tokens = max(tokens, 2048)
     tokens = min(tokens, 32768)
     return tokens

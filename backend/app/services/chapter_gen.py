@@ -15,8 +15,10 @@ from app.agent.tools import (
     GetPreviousChaptersTool,
 )
 from app.agent.ask_user import AskUserTool
+from app.generation_limits import normalize_word_count
 from app.llm.base import LLMProvider, calc_max_tokens_from_word_count
 from app.llm.json_stream import JsonStringStream
+from app.llm.chapter_output import parse_chapter_generation_json
 from app.llm.ndjson_stream import filter_think_chunks
 from app.models import Chapter, Novel
 from app.services.chapter_llm import (
@@ -114,30 +116,6 @@ def _strip_code_fence(raw: str) -> str:
     return s.strip()
 
 
-def parse_chapter_generation_json(raw: str, *, need_title: bool) -> tuple[str, str]:
-    """Parse LLM JSON. Returns (title, body). If not need_title, title is always ''."""
-    text = _strip_code_fence(raw)
-    data: Any
-    try:
-        data = json.loads(text)
-    except json.JSONDecodeError:
-        if text.startswith(("{", "[", "```")):
-            raise ValueError("生成结果格式不完整，请重试")
-        return ("", text.strip())
-
-    if not isinstance(data, dict):
-        raise ValueError("生成结果格式不正确，请重试")
-
-    if not isinstance(data.get("body"), str) or not data["body"].strip():
-        raise ValueError("生成结果缺少正文，请重试")
-
-    if need_title:
-        title = str(data.get("title") or "").strip()
-        body = str(data.get("body") or "").strip()
-        return title, body
-    body = str(data.get("body") or "").strip()
-    return "", body
-
 
 def build_generation_prompt(
     db: Session,
@@ -156,9 +134,8 @@ def build_generation_prompt(
     """
     memory = NovelMemory(db, novel, before_chapter=target_chapter, before_sort_order=new_sort_order)
 
-    word_count_req = ""
-    if word_count and 500 <= word_count <= 4000:
-        word_count_req = get_prompt("gen_word_count_req", language, count=word_count)
+    word_count = normalize_word_count(word_count)
+    word_count_req = get_prompt("gen_word_count_req", language, count=word_count)
 
     if fixed_title:
         system = get_prompt("gen_system_fixed_title", language, word_count_req=word_count_req)
@@ -303,9 +280,8 @@ def _build_react_task(chapter_summary: str, fixed_title: str | None, word_count:
     else:
         title_req = get_prompt("react_title_req_dynamic", language)
     
-    word_count_req = ""
-    if word_count and 500 <= word_count <= 4000:
-        word_count_req = get_prompt("react_word_count_req", language, count=word_count)
+    word_count = normalize_word_count(word_count)
+    word_count_req = get_prompt("react_word_count_req", language, count=word_count)
     
     return get_prompt(
         "react_task_intro", 
@@ -486,9 +462,8 @@ def _build_flexible_task(chapter_summary: str, fixed_title: str | None, word_cou
     else:
         title_req = get_prompt("flexible_title_req_dynamic", language)
     
-    word_count_req = ""
-    if word_count and 500 <= word_count <= 4000:
-        word_count_req = get_prompt("flexible_word_count_req", language, count=word_count)
+    word_count = normalize_word_count(word_count)
+    word_count_req = get_prompt("flexible_word_count_req", language, count=word_count)
     
     return get_prompt(
         "flexible_task_intro", 

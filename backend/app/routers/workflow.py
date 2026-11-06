@@ -11,11 +11,14 @@ from __future__ import annotations
 
 import json
 import logging
+from threading import Lock
 from typing import Annotated, Any, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
+
+from app.generation_limits import DEFAULT_WORD_COUNT, TargetWordCount
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
@@ -26,6 +29,7 @@ from app.llm.llm_errors import LLMRequestError
 from app.llm.ndjson_stream import ndjson_line
 from app.llm.sse_stream import SseStreamBuilder, convert_ndjson_chunk_to_sse
 from app.llm.providers import has_generation_configuration, resolve_llm_for_user
+from app.llm.task_budget import TaskTokenBudget
 from app.models import Chapter, Novel
 from app.observability.otel_ai import ai_span
 from app.routers.novels import _get_owned_novel
@@ -50,7 +54,7 @@ class CreateWorkflowRequest(BaseModel):
     target_chapter_count: Optional[int] = Field(default=None, description="目标章节数")
     chapter_summary: Optional[str] = Field(default=None, description="预定义的章节概要")
     fixed_title: Optional[str] = Field(default=None, description="固定标题")
-    word_count: Optional[int] = Field(default=None, description="目标字数")
+    word_count: TargetWordCount = Field(default=DEFAULT_WORD_COUNT, description="目标字数，默认4000")
     additional_context: Optional[dict[str, Any]] = Field(default=None, description="额外的上下文")
 
 
@@ -88,6 +92,21 @@ class WorkflowStateResponse(BaseModel):
 
 
 _active_workflows: dict[str, WorkflowState] = {}
+_workflow_budget_lock = Lock()
+
+
+def _get_workflow_budget(state: WorkflowState, user: CurrentUser) -> TaskTokenBudget:
+    """Keep a runtime budget with the state, outside its serialized context.
+
+    Completed/failed phases retain usage for retries. Dropping the workflow
+    state also drops its budget, with no second registry to clean up.
+    """
+    with _workflow_budget_lock:
+        budget = getattr(state, "_token_budget", None)
+        if budget is None:
+            budget = TaskTokenBudget(getattr(user, "max_tokens_per_task", 50000) or 50000)
+            setattr(state, "_token_budget", budget)
+        return budget
 
 
 def _phase_type_from_str(phase_str: str) -> WorkflowPhaseType:
@@ -106,10 +125,14 @@ def _get_workflow_engine(
     user: CurrentUser,
     novel: Novel,
     language: Language,
+    state: WorkflowState | None = None,
 ) -> WorkflowEngine:
     """获取工作流引擎。"""
     try:
-        llm = resolve_llm_for_user(user, None, db=db, action="工作流执行")
+        llm = resolve_llm_for_user(
+            user, None, db=db, action="工作流执行",
+            budget=_get_workflow_budget(state, user) if state is not None else None,
+        )
     except ValueError as e:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -194,6 +217,7 @@ def create_workflow(
         context=context,
     )
 
+    _get_workflow_budget(state, user)
     _save_workflow_state(state.workflow_id, state)
 
     progress = engine.get_progress(state)
@@ -233,7 +257,7 @@ def get_workflow_progress(
             detail="工作流不属于该小说",
         )
 
-    engine = _get_workflow_engine(db, user, novel, language)
+    engine = _get_workflow_engine(db, user, novel, language, state)
     progress = engine.get_progress(state)
 
     return progress.to_dict()
@@ -274,7 +298,7 @@ def execute_phase(
             detail="工作流不属于该小说",
         )
 
-    engine = _get_workflow_engine(db, user, novel, language)
+    engine = _get_workflow_engine(db, user, novel, language, state)
 
     try:
         with ai_span("workflow.execute_phase", novel_id=novel_id, workflow_id=workflow_id):
@@ -344,7 +368,7 @@ def execute_phase_stream(
             detail="工作流不属于该小说",
         )
 
-    engine = _get_workflow_engine(db, user, novel, language)
+    engine = _get_workflow_engine(db, user, novel, language, state)
 
     def gen():
         try:
@@ -415,7 +439,7 @@ def execute_phase_sse(
             detail="工作流不属于该小说",
         )
 
-    engine = _get_workflow_engine(db, user, novel, language)
+    engine = _get_workflow_engine(db, user, novel, language, state)
     builder = SseStreamBuilder(workflow_id=workflow_id)
 
     def gen():
@@ -479,7 +503,7 @@ def confirm_phase(
             detail="工作流不属于该小说",
         )
 
-    engine = _get_workflow_engine(db, user, novel, language)
+    engine = _get_workflow_engine(db, user, novel, language, state)
 
     success, reason, next_progress = engine.confirm_and_proceed(
         state, body.user_modifications
@@ -538,7 +562,7 @@ def apply_modifications(
 
     phase_type = _phase_type_from_str(body.phase_type)
 
-    engine = _get_workflow_engine(db, user, novel, language)
+    engine = _get_workflow_engine(db, user, novel, language, state)
     engine.apply_modifications(phase_type, body.modifications, state)
 
     _save_workflow_state(workflow_id, state)

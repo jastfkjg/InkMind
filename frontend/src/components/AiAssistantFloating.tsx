@@ -27,6 +27,8 @@ import {
   type AgentSession,
 } from "@/api/client";
 import type { PendingQuestionData, SseAgentStepData, SseChapterSavedData } from "@/types/sse";
+import TargetWordCount from "@/components/write/TargetWordCount";
+import { DEFAULT_TARGET_WORD_COUNT } from "@/utils/generationOptions";
 import AskUserQuestion from "@/components/AskUserQuestion";
 import AgentStepDisplay from "@/components/AgentStepDisplay";
 import type { Chapter, Novel } from "@/types";
@@ -419,6 +421,7 @@ export default function AiAssistantFloating({ novelId }: AiAssistantFloatingProp
   const [session, setSession] = useState<AgentSession | null>(null);
   const [messages, setMessages] = useState<AgentMessage[]>([]);
   const [agentSteps, setAgentSteps] = useState<SseAgentStepData[]>([]);
+  const [targetWordCount, setTargetWordCount] = useState(DEFAULT_TARGET_WORD_COUNT);
   const [input, setInput] = useState("");
   const [attachments, setAttachments] = useState<UploadedAttachment[]>([]);
   const [isLoading, setIsLoading] = useState(false);
@@ -993,7 +996,7 @@ export default function AiAssistantFloating({ novelId }: AiAssistantFloatingProp
 	              const retryHandlers = buildChatHandlers(aid, runId);
 	              const retryController = new AbortController();
 	              activeAbortRef.current = retryController;
-	              const retryConn = await agentChat(activeNovelId, newSess.session_id, messageForAgent, retryHandlers, { signal: retryController.signal });
+	              const retryConn = await agentChat(activeNovelId, newSess.session_id, messageForAgent, retryHandlers, { signal: retryController.signal, targetWordCount });
                 if (activeRunIdRef.current !== runId) {
                   retryConn.close();
                   return;
@@ -1012,7 +1015,7 @@ export default function AiAssistantFloating({ novelId }: AiAssistantFloatingProp
 
 	      const controller = new AbortController();
 	      activeAbortRef.current = controller;
-	      const conn = await agentChat(activeNovelId, cur.session_id, messageForAgent, retryOnError, { signal: controller.signal });
+	      const conn = await agentChat(activeNovelId, cur.session_id, messageForAgent, retryOnError, { signal: controller.signal, targetWordCount });
         if (activeRunIdRef.current !== runId) {
           conn.close();
           return;
@@ -1023,7 +1026,7 @@ export default function AiAssistantFloating({ novelId }: AiAssistantFloatingProp
       addRecoverableErrorMessage(err instanceof Error ? err.message : t("agent_connection_failed"));
       setIsLoading(false);
     }
-  }, [input, attachments, editorSelection, isLoading, activeNovelId, ensureSession, resetSession, createNewSession, buildChatHandlers, addRecoverableErrorMessage, t]);
+  }, [input, attachments, editorSelection, targetWordCount, isLoading, activeNovelId, ensureSession, resetSession, createNewSession, buildChatHandlers, addRecoverableErrorMessage, t]);
 
   const handleInterrupt = useCallback(async () => {
     if (!isLoading || !activeNovelId || !session) return;
@@ -1080,7 +1083,7 @@ export default function AiAssistantFloating({ novelId }: AiAssistantFloatingProp
 	        const handlers = buildChatHandlers(newAid, fallbackRunId);
 	        const controller = new AbortController();
 	        activeAbortRef.current = controller;
-	        const conn = await agentChat(activeNovelId!, session.session_id, answerText, handlers, { signal: controller.signal });
+	        const conn = await agentChat(activeNovelId!, session.session_id, answerText, handlers, { signal: controller.signal, targetWordCount });
           if (activeRunIdRef.current !== fallbackRunId) {
             conn.close();
             return;
@@ -1092,7 +1095,7 @@ export default function AiAssistantFloating({ novelId }: AiAssistantFloatingProp
       addRecoverableErrorMessage(err instanceof Error ? err.message : t("agent_connection_failed"));
       setIsLoading(false);
     }
-  }, [session, pendingQuestion, activeNovelId, buildChatHandlers, addRecoverableErrorMessage, t]);
+  }, [session, pendingQuestion, activeNovelId, targetWordCount, buildChatHandlers, addRecoverableErrorMessage, t]);
 
   const handleKeyDown = useCallback((e: React.KeyboardEvent) => {
     if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); handleSend(); }
@@ -1640,6 +1643,7 @@ export default function AiAssistantFloating({ novelId }: AiAssistantFloatingProp
           )}
 
           <div className="agent-input-container">
+            <TargetWordCount value={targetWordCount} onChange={setTargetWordCount} disabled={isLoading || !activeNovelId} assistant />
             <div
               ref={composerRef}
               className={`agent-input-shell${isWorkMenuOpen || isUploadMenuOpen || isChapterMenuOpen ? " agent-input-shell--menu-open" : ""}`}

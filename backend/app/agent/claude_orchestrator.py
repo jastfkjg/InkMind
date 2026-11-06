@@ -55,6 +55,7 @@ from app.llm.anthropic_auth import resolve_claude_auth_mode
 from app.llm.metered_llm import LLMUsageAccumulator
 from app.llm.sse_stream import SseEvent, SseStreamBuilder, sse_agent_step, sse_error
 from app.llm.token_counter import count_tokens
+from app.llm.task_budget import get_session_budget, start_session_budget, remove_session_budget
 from app.models import Novel, User
 
 log = logging.getLogger(__name__)
@@ -153,6 +154,8 @@ class OrchestratorSession:
     session_id: str
     novel_id: int
     user_id: int
+    budget_in_progress: bool = False
+    target_word_count: int = 4000
     sdk_client: ClaudeSDKClient | None = None
     pending_question: dict[str, Any] | None = None
     pending_task_ids: list[str] = field(default_factory=list)
@@ -187,6 +190,9 @@ _cleanup_task: asyncio.Task | None = None
 async def _disconnect_session_client(session: OrchestratorSession) -> None:
     from app.llm.agent_billing_proxy import unregister
     unregister(session.session_id)
+    remove_session_budget(session.session_id)
+    get_task_queue().unregister_caller(session.session_id)
+    session.budget_in_progress = False
     if session.sdk_client is not None:
         try:
             await session.sdk_client.disconnect()
@@ -224,6 +230,8 @@ async def _cleanup_loop() -> None:
             for sid in expired:
                 from app.llm.agent_billing_proxy import unregister
                 unregister(sid)
+                remove_session_budget(sid)
+                get_task_queue().unregister_caller(sid)
                 session = _active_sessions.pop(sid, None)
                 if session and session.sdk_client is not None:
                     try:
@@ -562,11 +570,9 @@ def _build_agent_options(novel_id: int, session_id: str = "", user: User | None 
     finally:
         db.close()
 
-    from app.services.billing import enabled as billing_enabled
-    if billing_enabled() and agent_config.get("source") == "builtin":
+    if user is not None:
+        # All SDK requests share the task budget, including custom-key models.
         from app.llm.agent_billing_proxy import register
-        if user is None:
-            raise ValueError("计费助手需要已登录用户。")
         agent_config = register(session_id, user.id, agent_config)
     env_overrides = _build_claude_cli_env(agent_config)
 
@@ -659,9 +665,7 @@ class ClaudeOrchestrator:
         self._user = user
         self._language = language
         self._queue = get_task_queue()
-        register_sub_agent_handlers(
-            self._queue, db_session_factory(), novel, language, user_id=user.id
-        )
+
 
     def create_session(self) -> OrchestratorSession:
         _evict_if_needed()
@@ -709,6 +713,9 @@ class ClaudeOrchestrator:
         session: OrchestratorSession,
         user_message: str,
     ) -> AsyncIterator[SseEvent]:
+        if not session.budget_in_progress or get_session_budget(session.session_id) is None:
+            start_session_budget(session.session_id, getattr(self._user, "max_tokens_per_task", None) or 50000)
+        session.budget_in_progress = True
         builder = SseStreamBuilder(workflow_id=session.session_id)
         phase_status: dict[str, str] = {}
         is_chapter_writing = _looks_like_chapter_writing_request(user_message.lower())
@@ -734,6 +741,15 @@ class ClaudeOrchestrator:
 
         try:
             init_tool_context(SessionLocal, session.novel_id, session.session_id)
+            if hasattr(self, "_db_session_factory"):
+                registration_db = self._db_session_factory()
+                try:
+                    register_sub_agent_handlers(
+                        self._queue, registration_db, self._novel, self._language,
+                        user_id=self._user.id, caller_id=session.session_id,
+                    )
+                finally:
+                    registration_db.close()
             if session.sdk_client is None:
                 yield builder.build_tool_call_step(
                     tool_name="agent_connect",
@@ -757,7 +773,7 @@ class ClaudeOrchestrator:
                 thought="发送用户请求",
             )
             await asyncio.wait_for(
-                client.query(user_message),
+                client.query(user_message + f"\n\n【本次写作偏好】未明确指定字数时，目标正文 {session.target_word_count} 字；用户在消息中明确给出的字数优先。请将该目标传入上下文和生成工具。"),
                 timeout=_SDK_QUERY_TIMEOUT_SECONDS,
             )
 
@@ -1065,10 +1081,12 @@ class ClaudeOrchestrator:
                 return
 
             self._record_orchestrator_usage(session, user_message, full_text)
+            session.budget_in_progress = False
             yield builder.build_status("idle")
             yield builder.build_done()
 
         except Exception as e:
+            session.budget_in_progress = False
             log.exception("ClaudeOrchestrator chat error")
             if isinstance(e, asyncio.TimeoutError):
                 from app.llm.agent_billing_proxy import unregister
@@ -1148,4 +1166,6 @@ def _evict_if_needed() -> None:
             _active_sessions.pop(sid, None)
             from app.llm.agent_billing_proxy import unregister
             unregister(sid)
+            remove_session_budget(sid)
+            get_task_queue().unregister_caller(sid)
             log.info("Evicted oldest session: %s", sid)

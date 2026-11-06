@@ -615,7 +615,7 @@ export default function AiSettings() {
                 <Form.Item name="max_llm_iterations" label={t("ai_settings_max_iterations")} rules={[{ required: true, type: "number", min: 1, max: 50 }]}>
                   <InputNumber min={1} max={50} size="large" suffix={t("common_rounds")} />
                 </Form.Item>
-                <Form.Item name="max_tokens_per_task" label={t("ai_settings_max_tokens")} rules={[{ required: true, type: "number", min: 1000, max: 500000 }]}>
+                <Form.Item name="max_tokens_per_task" label={t("ai_settings_max_tokens")} extra={t("ai_settings_max_tokens_desc")} rules={[{ required: true, type: "number", min: 1000, max: 500000 }]}>
                   <InputNumber min={1000} max={500000} size="large" suffix="Token" step={1000} />
                 </Form.Item>
               </div>

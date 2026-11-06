@@ -26,7 +26,9 @@ from app.agent.tools import (
     GetNovelContextTool,
     GetPreviousChaptersTool,
 )
+from app.generation_limits import normalize_word_count, count_characters, MIN_WORD_COUNT, MAX_WORD_COUNT
 from app.llm.base import LLMProvider, calc_max_tokens_from_word_count
+from app.llm.chapter_output import parse_chapter_generation_json
 from app.language import Language
 from app.models import Character, Chapter, Novel, User
 from app.prompts import get_prompt
@@ -463,9 +465,8 @@ class ChapterContentSubagent(Subagent):
             )
             context_built = memory.build_context(chapter_summary)
 
-            word_count_req = ""
-            if word_count and 500 <= word_count <= 4000:
-                word_count_req = get_prompt("gen_word_count_req", self._language, count=word_count)
+            word_count = normalize_word_count(word_count)
+            word_count_req = get_prompt("gen_word_count_req", self._language, count=word_count)
 
             if fixed_title:
                 system = get_prompt("gen_system_fixed_title", self._language, word_count_req=word_count_req)
@@ -525,9 +526,8 @@ class ChapterContentSubagent(Subagent):
             )
             context_built = memory.build_context(chapter_summary)
 
-            word_count_req = ""
-            if word_count and 500 <= word_count <= 4000:
-                word_count_req = get_prompt("gen_word_count_req", self._language, count=word_count)
+            word_count = normalize_word_count(word_count)
+            word_count_req = get_prompt("gen_word_count_req", self._language, count=word_count)
 
             if fixed_title:
                 system = get_prompt("gen_system_fixed_title", self._language, word_count_req=word_count_req)
@@ -547,6 +547,7 @@ class ChapterContentSubagent(Subagent):
                 full_response += chunk
                 yield chunk
 
+            self._parse_content_response(full_response, fixed_title)
             yield "\n[正文生成完成]"
 
         except Exception as e:
@@ -556,91 +557,19 @@ class ChapterContentSubagent(Subagent):
     def _parse_content_response(
         self, response: str, fixed_title: str | None
     ) -> dict[str, Any]:
-        result: dict[str, Any] = {"raw_response": response}
-
-        cleaned_response = self._extract_json_from_response(response)
-
-        try:
-            parsed = json.loads(cleaned_response)
-            if isinstance(parsed, dict):
-                if fixed_title:
-                    result["title"] = fixed_title
-                    result["body"] = parsed.get("body", parsed.get("content", ""))
-                else:
-                    result["title"] = parsed.get("title", "")
-                    result["body"] = parsed.get("body", parsed.get("content", ""))
-
-                if not result["title"] and not fixed_title:
-                    result["title"] = "无标题"
-                if not result["body"]:
-                    result["body"] = cleaned_response
-
-                return result
-        except json.JSONDecodeError:
-            pass
-
-        if fixed_title:
-            result["title"] = fixed_title
-            result["body"] = response
-        else:
-            lines = response.strip().split("\n")
-            if lines:
-                result["title"] = lines[0].strip()
-                result["body"] = "\n".join(lines[1:]).strip()
-            else:
-                result["title"] = "无标题"
-                result["body"] = response
-
-        if not result["body"].strip():
-            result["body"] = response
-
-        return result
-
-    def _extract_json_from_response(self, response: str) -> str:
-        """从LLM响应中提取JSON字符串。
-
-        处理以下情况：
-        1. Markdown代码块（```json ... ``` 或 ``` ... ```）
-        2. 包含在文本中的JSON
-        3. 不完整的JSON（尝试补全）
-        """
-        if "```" in response:
-            start = response.find("```")
-            end = response.rfind("```")
-            if start != end:
-                block = response[start + 3:end]
-                if block.startswith("json"):
-                    block = block[4:].strip()
-                elif block.startswith("JSON"):
-                    block = block[4:].strip()
-                return block.strip()
-
-        json_start = response.find("{")
-        json_end = response.rfind("}")
-
-        if json_start >= 0 and json_end > json_start:
-            json_str = response[json_start:json_end + 1]
-            open_braces = json_str.count("{")
-            close_braces = json_str.count("}")
-
-            while close_braces < open_braces:
-                json_str += "}"
-                close_braces += 1
-
-            return json_str
-
-        return response
+        title, body = parse_chapter_generation_json(response, need_title=not bool(fixed_title))
+        return {"raw_response": response, "title": fixed_title or title or "无标题", "body": body}
 
     def _generate_content_suggestions(self, content_result: dict[str, Any]) -> list[str]:
         suggestions = []
 
         body = content_result.get("body", "")
-        word_count = len(body)
+        word_count = count_characters(body)
 
-        if word_count < 500:
+        if word_count < MIN_WORD_COUNT:
             suggestions.append("正文字数较少，建议考虑扩写")
 
-        if word_count > 4000:
+        if word_count > MAX_WORD_COUNT:
             suggestions.append("正文较长，可以考虑拆分章节")
 
         if "needs_polish" not in content_result:

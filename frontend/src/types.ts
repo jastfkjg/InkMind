@@ -227,6 +227,7 @@ export type CreateSingleTaskRequest = {
   title?: string | null;
   summary: string;
   fixed_title?: string | null;
+  word_count?: number;
   task_type?: "single_chapter" | "rewrite_chapter" | "append_chapter";
 };
 
@@ -235,6 +236,7 @@ export type CreateBatchTaskRequest = {
   after_chapter_id?: number | null;
   total_summary: string;
   chapter_count: number;
+  word_count?: number;
 };
 
 export type TokenQuotaStatus = {

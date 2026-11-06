@@ -12,6 +12,7 @@ from fastapi.responses import JSONResponse, Response, StreamingResponse
 from app.config import settings
 from app.database import SessionLocal
 from app.services import billing
+from app.llm.task_budget import get_session_budget, TaskTokenBudgetExceeded
 
 router = APIRouter(prefix="/billing/agent-proxy", include_in_schema=False)
 
@@ -25,6 +26,7 @@ class ProxySession:
     api_key: str
     base_url: str
     auth_mode: str
+    paid: bool = True
 
 
 _sessions: dict[str, ProxySession] = {}
@@ -39,7 +41,9 @@ def unregister(session_id: str) -> None:
 def register(session_id: str, user_id: int, config: dict[str, Any]) -> dict[str, Any]:
     provider = "deepseek" if config.get("base_url", "") and "deepseek.com" in config["base_url"] else "anthropic"
     model = config.get("model") or settings.anthropic_model
-    billing.model_rate(provider, model)  # Fail before connecting an unpriced platform model.
+    paid = billing.enabled() and config.get("source", "builtin") == "builtin"
+    if paid:
+        billing.model_rate(provider, model)  # Fail before connecting an unpriced platform model.
     parsed = urlparse(settings.billing_agent_proxy_base_url)
     if parsed.scheme != "http" or parsed.hostname not in {"127.0.0.1", "localhost"}:
         raise ValueError("助手计费转发地址必须为本机 HTTP 服务。")
@@ -48,14 +52,14 @@ def register(session_id: str, user_id: int, config: dict[str, Any]) -> dict[str,
     unregister(session_id)
     token = secrets.token_urlsafe(32)
     _sessions[token] = ProxySession(session_id, user_id, provider, model, config["api_key"],
-                                    config.get("base_url") or "https://api.anthropic.com", config.get("claude_auth_mode", "auto"))
+                                    config.get("base_url") or "https://api.anthropic.com", config.get("claude_auth_mode", "auto"), paid)
     return {**config, "api_key": token, "base_url": settings.billing_agent_proxy_base_url, "claude_auth_mode": "api_key"}
 
 
 def session_for(request: Request) -> ProxySession:
     token = request.headers.get("x-api-key") or request.headers.get("authorization", "").removeprefix("Bearer ")
     entry = _sessions.get(token)
-    if not billing.enabled() or entry is None:
+    if entry is None:
         raise HTTPException(401, "助手计费会话无效，请重新打开助手。")
     return entry
 
@@ -102,36 +106,58 @@ async def messages(request: Request):
     except ValueError:
         raise HTTPException(400, "助手请求格式无效。") from None
     output_limit = payload.get("max_tokens")
-    if payload.get("model") != entry.model or type(output_limit) is not int or not 1 <= output_limit <= 32768:
+    if payload.get("model") != entry.model or type(output_limit) is not int or output_limit < 1:
         raise HTTPException(400, "助手模型或生成上限与收费配置不一致。")
-    rate = billing.model_rate(entry.provider, entry.model)
-    amount = billing.cost(len(body) + 1024, output_limit, rate.input_rate, rate.output_rate)
-    with SessionLocal() as db:
+    output_limit = min(output_limit, 32768)
+    payload["max_tokens"] = output_limit
+    budget = get_session_budget(entry.session_id)
+    budget_reservation = None
+    if budget is not None:
         try:
-            reservation = billing.reserve(db, entry.user_id, entry.provider, entry.model, "AI助手", amount)
-        except Exception:
-            db.rollback()
-            return JSONResponse(status_code=402, content={"error": {"type": "quota_exceeded", "message": "AI 额度不足以完成此请求，请购买额度或缩短上下文。"}})
-        reservation_id = reservation.id
+            budget_reservation, output_limit = budget.reserve(len(body) + 1024, output_limit, cap_output=True)
+            payload["max_tokens"] = output_limit
+        except TaskTokenBudgetExceeded as exc:
+            return JSONResponse(status_code=400, content={"error": {"type": "invalid_request_error", "message": str(exc)}})
+    reservation_id = None
+
+    def finish(usage: tuple[int, int] | None) -> None:
+        nonlocal budget_reservation
+        if budget_reservation is not None:
+            budget.settle(budget_reservation, usage)
+            budget_reservation = None
+        if reservation_id is not None:
+            settle(reservation_id, usage)
+
+    if entry.paid:
+        rate = billing.model_rate(entry.provider, entry.model)
+        amount = billing.cost(len(body) + 1024, output_limit, rate.input_rate, rate.output_rate)
+        with SessionLocal() as db:
+            try:
+                reservation = billing.reserve(db, entry.user_id, entry.provider, entry.model, "AI助手", amount)
+            except Exception:
+                db.rollback()
+                finish((0, 0))
+                return JSONResponse(status_code=402, content={"error": {"type": "quota_exceeded", "message": "AI 额度不足以完成此请求，请购买额度或缩短上下文。"}})
+            reservation_id = reservation.id
     client = httpx.AsyncClient(timeout=httpx.Timeout(180, connect=15))
     try:
         response = await client.send(client.build_request("POST", entry.base_url.rstrip("/") + "/v1/messages",
                                                           headers=upstream_headers(entry, request), json=payload), stream=True)
     except Exception:
-        await client.aclose(); settle(reservation_id, None)
-        return JSONResponse(status_code=503, content={"error":{"type":"api_error","message":"供应商结果未知，额度暂被预占，请联系管理员核对。"}})
+        await client.aclose(); finish(None)
+        return JSONResponse(status_code=503, content={"error":{"type":"api_error","message":"供应商结果未知，额度暂被预占，请联系管理员核对。" if entry.paid else "供应商响应中断，本次任务保留预计 Token 消耗。请检查连接后重试。"}})
     if response.status_code >= 400:
-        await response.aclose(); await client.aclose(); settle(reservation_id, (0, 0))
+        await response.aclose(); await client.aclose(); finish((0, 0))
         return JSONResponse(status_code=response.status_code, content={"error":{"type":"api_error","message":"供应商拒绝此请求，请检查助手模型配置。"}})
     if not payload.get("stream"):
         try:
             content = await response.aread()
             data = json.loads(content)
-            settle(reservation_id, usage_values(data["usage"]))
+            finish(usage_values(data["usage"]))
             return Response(content, media_type="application/json")
         except Exception:
-            settle(reservation_id, None)
-            return JSONResponse(status_code=503, content={"error":{"type":"api_error","message":"未取得可信用量，额度暂被预占，请联系管理员核对。"}})
+            finish(None)
+            return JSONResponse(status_code=503, content={"error":{"type":"api_error","message":"未取得可信用量，额度暂被预占，请联系管理员核对。" if entry.paid else "供应商未返回完整用量，无法继续核对任务预算，请检查模型兼容性。"}})
         finally:
             await response.aclose(); await client.aclose()
 
@@ -161,13 +187,13 @@ async def messages(request: Request):
                     elif data.get("type") == "error":
                         raise ValueError("provider stream error")
                 if finished and saw_input and saw_output and not settled:
-                    settle(reservation_id, usage_values(usage)); settled = True
+                    finish(usage_values(usage)); settled = True
                 yield chunk
             if not settled:
                 raise ValueError("missing terminal usage")
         finally:
             await response.aclose(); await client.aclose()
-            if not settled: settle(reservation_id, None)
+            if not settled: finish(None)
     return StreamingResponse(stream(), media_type="text/event-stream", headers={"Cache-Control":"no-store", "X-Accel-Buffering":"no"})
 
 

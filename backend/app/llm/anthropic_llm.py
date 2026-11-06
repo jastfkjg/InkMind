@@ -4,6 +4,7 @@ from collections.abc import Iterator
 from app.config import settings
 from app.llm.anthropic_auth import resolve_claude_auth_mode
 from app.llm.base import LLMProvider
+from app.llm.chapter_output import check_completion_reason
 from app.llm.llm_errors import LLMRequestError, wrap_anthropic_error
 
 
@@ -58,9 +59,13 @@ class AnthropicLLM(LLMProvider):
                 for text in stream.text_stream:
                     if text:
                         yield text
-                usage = stream.get_final_message().usage
+                message = stream.get_final_message()
+                usage = message.usage
                 self.last_usage = (usage.input_tokens + (getattr(usage, "cache_read_input_tokens", 0) or 0)
                                    + (getattr(usage, "cache_creation_input_tokens", 0) or 0), usage.output_tokens)
+                check_completion_reason(message.stop_reason, provider="anthropic")
+        except LLMRequestError:
+            raise
         except anthropic.APIError as e:
             raise wrap_anthropic_error(e) from e
         except Exception as e:

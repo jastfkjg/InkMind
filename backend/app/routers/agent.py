@@ -36,6 +36,7 @@ from app.config import settings
 from app.database import SessionLocal, get_db
 from app.deps import CurrentUser
 from app.language import Language
+from app.generation_limits import TargetWordCount, DEFAULT_WORD_COUNT
 from app.llm.providers import resolve_agent_llm_for_user
 from app.models import Novel
 from app.routers.novels import _get_owned_novel
@@ -54,6 +55,7 @@ _STREAM_HEADERS = {
 class ChatRequest(BaseModel):
     session_id: str = Field(description="会话 ID")
     message: str = Field(description="用户消息")
+    target_word_count: TargetWordCount = DEFAULT_WORD_COUNT
 
 
 class AnswerQuestionRequest(BaseModel):
@@ -140,6 +142,8 @@ async def agent_chat(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="会话不属于该小说",
         )
+
+    session.target_word_count = body.target_word_count
 
     async def gen():
         try:

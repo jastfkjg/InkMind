@@ -40,6 +40,8 @@ import { useI18n } from "@/i18n";
 import type { Chapter, ChapterVersion, ChapterVersionDiff, LlmProvidersResponse, Novel } from "@/types";
 import { normalizeBodyParagraphIndent } from "@/utils/bodyParagraphIndent";
 import { getCaretViewportPoint } from "@/utils/textareaCaretViewport";
+import TargetWordCount from "@/components/write/TargetWordCount";
+import { DEFAULT_TARGET_WORD_COUNT } from "@/utils/generationOptions";
 import EditorSettings, { useEditorSettings } from "@/components/write/EditorSettings";
 import WritingSaveStatus, { type SaveStatus } from "@/components/write/WritingSaveStatus";
 import { useWritingLayout } from "@/components/write/useWritingLayout";
@@ -142,6 +144,7 @@ export default function NovelWrite() {
   const [busy, setBusy] = useState(false);
   const [summaryInspireBusy, setSummaryInspireBusy] = useState(false);
   const [batchSummaryInspireBusy, setBatchSummaryInspireBusy] = useState(false);
+  const [targetWordCount, setTargetWordCount] = useState(DEFAULT_TARGET_WORD_COUNT);
   const [generateTab, setGenerateTab] = useState<GenerateTab>("single");
   const [generateMode, setGenerateMode] = useState<"foreground" | "background">("foreground");
   const [singleGenerateTitle, setSingleGenerateTitle] = useState("");
@@ -1434,6 +1437,7 @@ export default function NovelWrite() {
         chapterId: activeId,
         title: singleGenerateLockTitle ? singleGenerateTitle.trim() || null : null,
         lockTitle: singleGenerateLockTitle,
+        wordCount: targetWordCount,
         ...request.options,
       });
       if (novelIdRef.current !== nid || !request.isCurrent()) return;
@@ -1503,6 +1507,7 @@ export default function NovelWrite() {
         nid,
         {
           chapter_count: batchChapterCount,
+          word_count: targetWordCount,
           total_summary: total,
           after_chapter_id: activeId,
         },
@@ -1551,6 +1556,7 @@ export default function NovelWrite() {
         summary: s,
         fixed_title: singleGenerateLockTitle ? (singleGenerateTitle.trim() || null) : null,
         task_type: hasBody ? "rewrite_chapter" : "single_chapter",
+        word_count: targetWordCount,
       });
       
       setBusy(false);
@@ -1591,6 +1597,7 @@ export default function NovelWrite() {
         after_chapter_id: activeId,
         total_summary: total,
         chapter_count: batchChapterCount,
+        word_count: targetWordCount,
       });
       
       setBusy(false);
@@ -2105,6 +2112,8 @@ export default function NovelWrite() {
                     </button>
                   </div>
                 ) : null}
+
+                <TargetWordCount value={targetWordCount} onChange={setTargetWordCount} disabled={busy} perChapter={generateTab === "batch"} />
 
                 {generateTab === "single" ? (
                   <>

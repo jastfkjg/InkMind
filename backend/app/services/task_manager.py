@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.database import SessionLocal
 from app.llm.metered_llm import LLMUsageAccumulator
+from app.llm.task_budget import TaskTokenBudget
 from app.llm.providers import normalize_provider_name, resolve_llm_for_user
 from app.models import (
     BackgroundTask,
@@ -195,6 +196,47 @@ def _update_task_item_status_safe(
             pass
 
 
+def _restore_background_task_budget(db: Session, task: BackgroundTask, user: User) -> TaskTokenBudget:
+    """Keep the same budget across retries and process restarts of a task ID.
+
+    Persist reservations before model calls. If a process stops before final
+    usage is recorded, count the outstanding reservation as consumed on retry.
+    """
+    try:
+        request = json.loads(task.request_json or "{}")
+        if not isinstance(request, dict):
+            raise ValueError
+        stored = request.get("_token_budget")
+        if stored is None:
+            limit = user.max_tokens_per_task or 50000
+            used = max(0, task.total_tokens or 0)
+        else:
+            if not isinstance(stored, dict):
+                raise ValueError
+            limit, used, reserved = (stored[key] for key in ("limit", "used", "reserved"))
+            if any(type(value) is not int or value < 0 for value in (limit, used, reserved)) or limit == 0:
+                raise ValueError
+            used += reserved
+    except (ValueError, TypeError, KeyError) as exc:
+        raise ValueError("无法读取本次后台任务的 Token 预算，请重新创建任务。") from exc
+
+    def persist(current_used: int, current_reserved: int) -> None:
+        # The request itself remains unchanged so retry can replay its arguments.
+        request["_token_budget"] = {
+            "limit": limit, "used": current_used, "reserved": current_reserved,
+        }
+        task.request_json = json.dumps(request, ensure_ascii=False)
+        db.commit()
+
+    # Legacy tasks have no replayable request. Do not make their retry button
+    # appear by creating a metadata-only request; they keep a runtime budget.
+    if not task.request_json:
+        return TaskTokenBudget(limit=limit, used=used)
+    budget = TaskTokenBudget(limit=limit, used=used, on_change=persist)
+    persist(used, 0)
+    return budget
+
+
 def _run_single_chapter_task(
     task_id: int,
     user_id: int,
@@ -235,6 +277,7 @@ def _run_single_chapter_task(
         provider_name = normalize_provider_name(None, user)
         action = "后台章节生成"
         accumulator = LLMUsageAccumulator(db, user.id, provider_name, action)
+        accumulator.budget = _restore_background_task_budget(db, task, user)
         llm = resolve_llm_for_user(
             user,
             None,
@@ -395,6 +438,7 @@ def _run_batch_chapters_task(
         provider_name = normalize_provider_name(None, user)
         action = "后台批量章节规划"
         accumulator = LLMUsageAccumulator(db, user.id, provider_name, action)
+        accumulator.budget = _restore_background_task_budget(db, task, user)
         llm = resolve_llm_for_user(
             user,
             None,

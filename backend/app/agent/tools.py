@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.agent.base import BaseTool
 from app.agent.memory import NovelMemory
+from app.generation_limits import normalize_word_count
 from app.llm.base import calc_max_tokens_from_word_count
 from app.models import Chapter, Novel
 from app.prompts import get_prompt
@@ -131,7 +132,7 @@ class GenerateChapterTool(BaseTool):
         self._db = db
         self._novel = novel
         self._llm = llm
-        self._word_count = word_count
+        self._word_count = normalize_word_count(word_count)
         self._language = language
         self._memory = NovelMemory(db, novel, before_chapter=before_chapter, before_sort_order=before_sort_order)
 
@@ -139,9 +140,7 @@ class GenerateChapterTool(BaseTool):
         """执行章节生成，返回 JSON 格式的完整内容。"""
         context = self._memory.build_context(chapter_summary)
 
-        word_count_req = ""
-        if self._word_count and 500 <= self._word_count <= 4000:
-            word_count_req = get_prompt("gen_word_count_req", self._language, count=self._word_count)
+        word_count_req = get_prompt("gen_word_count_req", self._language, count=self._word_count)
 
         if fixed_title:
             system = get_prompt("gen_system_fixed_title", self._language, word_count_req=word_count_req)
@@ -164,9 +163,7 @@ class GenerateChapterTool(BaseTool):
         """执行章节生成，流式返回正文内容（纯文本，非 JSON）。"""
         context = self._memory.build_context(chapter_summary)
 
-        word_count_req = ""
-        if self._word_count and 500 <= self._word_count <= 4000:
-            word_count_req = get_prompt("gen_word_count_req", self._language, count=self._word_count)
+        word_count_req = get_prompt("gen_word_count_req", self._language, count=self._word_count)
 
         if fixed_title:
             system = get_prompt("gen_system_fixed_title", self._language, word_count_req=word_count_req)

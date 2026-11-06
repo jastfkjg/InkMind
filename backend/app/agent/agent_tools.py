@@ -27,6 +27,8 @@ from sqlalchemy.orm import Session
 
 from app.agent.task_queue import AgentTaskStatus, get_task_queue
 from app.models import Chapter, Character, Novel, NovelMemo
+from app.agent.memory import NovelMemory
+from app.generation_limits import DEFAULT_WORD_COUNT, normalize_word_count, count_characters
 
 log = logging.getLogger(__name__)
 
@@ -35,7 +37,7 @@ _cv_novel_id: contextvars.ContextVar[int] = contextvars.ContextVar("novel_id", d
 _cv_session_id: contextvars.ContextVar[str] = contextvars.ContextVar("session_id", default="")
 _SESSION_ID_BY_NOVEL_ID: dict[int, str] = {}
 
-_DEFAULT_TARGET_WORD_COUNT = 1800
+_DEFAULT_TARGET_WORD_COUNT = DEFAULT_WORD_COUNT
 _CONTEXT_PACK_CACHE: dict[str, dict[str, Any]] = {}
 _TASK_OUTPUT_OVERRIDES: dict[str, dict[str, dict[str, str]]] = {}
 
@@ -93,13 +95,7 @@ def _infer_memo_bucket(title: str, body: str) -> str:
 
 
 def _extract_target_word_count(value: Any) -> int:
-    try:
-        parsed = int(value)
-    except (TypeError, ValueError):
-        return _DEFAULT_TARGET_WORD_COUNT
-    if 800 <= parsed <= 5000:
-        return parsed
-    return _DEFAULT_TARGET_WORD_COUNT
+    return normalize_word_count(value)
 
 
 def _context_pack_cache_key() -> str:
@@ -151,7 +147,7 @@ def _build_writing_context_pack(
             "id": ch.id,
             "title": ch.title,
             "summary": _clip_text(ch.summary, 360),
-            "word_count": len(ch.content) if ch.content else 0,
+            "word_count": count_characters(ch.content),
         }
         for idx, ch in enumerate(recent_chapters)
     ]
@@ -188,7 +184,7 @@ def _build_writing_context_pack(
             constraints.append(item)
 
     return {
-        "pack_version": 1,
+        "pack_version": 2,
         "novel": {
             "id": novel.id,
             "title": novel.title,
@@ -200,12 +196,14 @@ def _build_writing_context_pack(
             "next_sort_order": (db.scalar(select(func.max(Chapter.sort_order)).where(Chapter.novel_id == novel.id)) or 0) + 1,
         },
         "recent_chapter_summaries": recent,
+        "previous_chapter_ending": NovelMemory(db, novel).get_previous_chapter_ending(),
         "active_characters": active_characters,
         "foreshadowing": foreshadowing[:8],
         "forbidden_content": forbidden[:8],
         "style_constraints": {
             "target_word_count": target,
-            "minimum_word_count": max(800, int(target * 0.85)),
+            "minimum_word_count": int(target * 0.9),
+            "maximum_word_count": int(target * 1.1),
             "voice": _clip_text(novel.writing_style, 520),
             "chapter_summary_hint": hint,
             "notes": [_clip_text(item["body"], 180) for item in constraints[:6] if item["body"]],
@@ -220,21 +218,13 @@ def _get_cached_writing_context_pack(
     target_word_count: Any = None,
     chapter_summary_hint: Any = None,
 ) -> dict[str, Any]:
-    key = _context_pack_cache_key()
-    requested_target = _extract_target_word_count(target_word_count)
-    cached = _CONTEXT_PACK_CACHE.get(key)
-    if cached:
-        cached_target = cached.get("style_constraints", {}).get("target_word_count")
-        if cached_target == requested_target:
-            return cached
-
+    # A session may span edits from the writing page. Refresh at the tool boundary;
+    # the returned pack is then reused unchanged for this generation task.
     pack = _build_writing_context_pack(
-        db,
-        novel,
-        target_word_count=requested_target,
+        db, novel, target_word_count=target_word_count,
         chapter_summary_hint=chapter_summary_hint,
     )
-    _CONTEXT_PACK_CACHE[key] = pack
+    _CONTEXT_PACK_CACHE[_context_pack_cache_key()] = pack
     return pack
 
 
@@ -259,7 +249,7 @@ async def get_novel_state(args: dict[str, Any]) -> dict[str, Any]:
             "id": ch.id,
             "title": ch.title,
             "summary": (ch.summary or "")[:200],
-            "word_count": len(ch.content) if ch.content else 0,
+            "word_count": count_characters(ch.content),
         }
         for idx, ch in enumerate(reversed(recent_chapters), start=max(1, chapter_count - 2))
     ]
@@ -305,7 +295,7 @@ async def get_chapters(args: dict[str, Any]) -> dict[str, Any]:
             "id": ch.id,
             "title": ch.title,
             "summary": (ch.summary or "")[:300],
-            "word_count": len(ch.content) if ch.content else 0,
+            "word_count": count_characters(ch.content),
             "sort_order": ch.sort_order,
         }
         if include_content:
@@ -346,7 +336,7 @@ async def get_chapter_detail(args: dict[str, Any]) -> dict[str, Any]:
         "title": chapter.title,
         "summary": chapter.summary,
         "content": chapter.content,
-        "word_count": len(chapter.content) if chapter.content else 0,
+        "word_count": count_characters(chapter.content),
         "sort_order": chapter.sort_order,
     }
     db.close()
@@ -400,19 +390,18 @@ async def get_memos(args: dict[str, Any]) -> dict[str, Any]:
 )
 async def get_writing_context_pack(args: dict[str, Any]) -> dict[str, Any]:
     db = _get_db()
-    novel_id = _get_novel_id()
-    novel = db.query(Novel).filter(Novel.id == novel_id).first()
-    if novel is None:
+    try:
+        novel_id = _get_novel_id()
+        novel = db.query(Novel).filter(Novel.id == novel_id).first()
+        if novel is None:
+            raise ValueError(f"小说 {novel_id} 不存在")
+        result = _get_cached_writing_context_pack(
+            db, novel, target_word_count=args.get("target_word_count"),
+            chapter_summary_hint=args.get("chapter_summary_hint"),
+        )
+        return {"content": [{"type": "text", "text": json.dumps(result, ensure_ascii=False, indent=2)}]}
+    finally:
         db.close()
-        raise ValueError(f"小说 {novel_id} 不存在")
-    result = _get_cached_writing_context_pack(
-        db,
-        novel,
-        target_word_count=args.get("target_word_count"),
-        chapter_summary_hint=args.get("chapter_summary_hint"),
-    )
-    db.close()
-    return {"content": [{"type": "text", "text": json.dumps(result, ensure_ascii=False, indent=2)}]}
 
 
 @tool(
@@ -428,23 +417,27 @@ async def quality_check_chapter(args: dict[str, Any]) -> dict[str, Any]:
         or ""
     ).strip()
     summary = (_latest_output_override("generate_summary") or args.get("summary") or "").strip()
-    target_word_count = _extract_target_word_count(args.get("target_word_count"))
     context_pack = args.get("context_pack") if isinstance(args.get("context_pack"), dict) else {}
-    minimum_word_count = int(
-        context_pack.get("style_constraints", {}).get("minimum_word_count")
-        or max(800, target_word_count * 0.85)
+    target_word_count = _extract_target_word_count(
+        args.get("target_word_count") if args.get("target_word_count") is not None
+        else context_pack.get("style_constraints", {}).get("target_word_count")
     )
+    minimum_word_count = int(target_word_count * 0.9)
+    maximum_word_count = int(target_word_count * 1.1)
+    actual_word_count = count_characters(content)
 
     issues: list[dict[str, str]] = []
     if not title:
         issues.append({"level": "error", "message": "缺少章节标题"})
     if not content:
         issues.append({"level": "error", "message": "缺少章节正文"})
-    if len(content) < minimum_word_count:
+    if actual_word_count < minimum_word_count:
         issues.append({
             "level": "warning",
-            "message": f"正文偏短：当前约 {len(content)} 字，建议至少 {minimum_word_count} 字",
+            "message": f"正文偏短：当前约 {actual_word_count} 字，建议至少 {minimum_word_count} 字",
         })
+    if actual_word_count > maximum_word_count:
+        issues.append({"level": "warning", "message": f"正文偏长：当前约 {actual_word_count} 字，建议不超过 {maximum_word_count} 字"})
     if not summary:
         issues.append({"level": "warning", "message": "缺少章节摘要"})
 
@@ -459,9 +452,10 @@ async def quality_check_chapter(args: dict[str, Any]) -> dict[str, Any]:
 
     result = {
         "passed": not any(issue["level"] == "error" for issue in issues),
-        "word_count": len(content),
+        "word_count": count_characters(content),
         "target_word_count": target_word_count,
         "minimum_word_count": minimum_word_count,
+        "maximum_word_count": maximum_word_count,
         "issues": issues,
     }
     return {"content": [{"type": "text", "text": json.dumps(result, ensure_ascii=False, indent=2)}]}
@@ -501,6 +495,10 @@ async def dispatch_generation_task(args: dict[str, Any]) -> dict[str, Any]:
                     )
         finally:
             db.close()
+
+    if task_type == "generate_chapter":
+        style = params.get("context_pack", {}).get("style_constraints", {})
+        params["word_count"] = normalize_word_count(params.get("word_count") if params.get("word_count") is not None else style.get("target_word_count"))
 
     queue = get_task_queue()
     task_id = await queue.submit(task_type=task_type, params=params, caller_id=_get_session_id())
@@ -609,7 +607,7 @@ async def save_chapter(args: dict[str, Any]) -> dict[str, Any]:
         "chapter_id": chapter.id,
         "chapter_number": chapter_number,
         "title": chapter.title,
-        "word_count": len(content),
+        "word_count": count_characters(content),
     }
     _invalidate_context_pack_cache()
     db.close()

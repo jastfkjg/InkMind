@@ -16,6 +16,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.llm.base import LLMProvider
+from app.llm.task_budget import TaskTokenBudget, input_token_upper_bound
 from app.llm.token_counter import count_tokens
 from app.models import LLMUsageEvent, User
 
@@ -176,6 +177,8 @@ class LLMUsageAccumulator:
         self._input_tokens = 0
         self._output_tokens = 0
         self._call_count = 0
+        user = db.get(User, user_id)
+        self.budget = TaskTokenBudget(getattr(user, "max_tokens_per_task", None) or 50000)
 
     @property
     def total_tokens(self) -> int:
@@ -326,6 +329,7 @@ class MeteredLLM(LLMProvider):
         action: str,
         source: str = "builtin",
         accumulator: "LLMUsageAccumulator | None" = None,
+        budget: TaskTokenBudget | None = None,
     ) -> None:
         self._inner = inner
         self._db = db
@@ -334,6 +338,9 @@ class MeteredLLM(LLMProvider):
         self._action = action
         self._source = source
         self._accumulator = accumulator
+        user = db.get(User, user_id)
+        self._budget = budget or (accumulator.budget if accumulator else TaskTokenBudget(
+            getattr(user, "max_tokens_per_task", None) or 50000))
 
     def list_models(self) -> list[str]:
         return self._inner.list_models()
@@ -365,49 +372,42 @@ class MeteredLLM(LLMProvider):
         self._inner.check_connection()
 
     def complete(self, system: str, user: str, *, max_tokens: int | None = None) -> str:
-        if self._paid():
-            return "".join(self._billed_stream(system, user, max_tokens=max_tokens)).strip()
-        output_text = "".join(self._inner.stream_complete(system, user, max_tokens=max_tokens)).strip()
-        try:
-            _record_usage(
-                self._db,
-                user_id=self._user_id,
-                provider=self._provider,
-                action=self._action,
-                input_text=f"{system}\n{user}",
-                output_text=output_text,
-                source=self._source,
-                accumulator=self._accumulator if self._accumulator is None or self._accumulator._source == self._source else None,
-            )
-        except Exception:
-            self._db.rollback()
-            log.exception("record llm usage failed user_id=%s action=%s", self._user_id, self._action)
-        return output_text
+        return "".join(self.stream_complete(system, user, max_tokens=max_tokens)).strip()
 
     def stream_complete(self, system: str, user: str, *, max_tokens: int | None = None) -> Iterator[str]:
-        if self._paid():
-            return self._billed_stream(system, user, max_tokens=max_tokens)
-        def gen() -> Iterator[str]:
-            out_parts: list[str] = []
-            for chunk in self._inner.stream_complete(system, user, max_tokens=max_tokens):
+        output_limit = max_tokens or 8192
+        if not 1 <= output_limit <= 32768:
+            raise ValueError("单次生成 Token 上限须在 1–32768 之间。")
+        reservation, output_limit = self._budget.reserve(
+            input_token_upper_bound(f"{system}\n{user}"), output_limit,
+        )
+        self._inner.last_usage = None
+        self._inner._budget_require_usage = True
+        out_parts: list[str] = []
+        stream = (self._billed_stream(system, user, max_tokens=output_limit) if self._paid()
+                  else self._inner.stream_complete(system, user, max_tokens=output_limit))
+        try:
+            for chunk in stream:
                 out_parts.append(chunk)
                 yield chunk
+        finally:
             try:
-                _record_usage(
-                    self._db,
-                    user_id=self._user_id,
-                    provider=self._provider,
-                    action=self._action,
-                    input_text=f"{system}\n{user}",
-                    output_text="".join(out_parts),
-                    source=self._source,
-                    accumulator=self._accumulator if self._accumulator is None or self._accumulator._source == self._source else None,
-                )
-            except Exception:
-                self._db.rollback()
-                log.exception("record llm usage failed user_id=%s action=%s", self._user_id, self._action)
-
-        return gen()
+                stream.close()
+            finally:
+                usage = getattr(self._inner, "last_usage", None)
+                self._budget.settle(reservation, usage)
+                self._inner._budget_require_usage = False
+            if not self._paid() and (out_parts or usage):
+                try:
+                    _record_usage(
+                        self._db, user_id=self._user_id, provider=self._provider,
+                        action=self._action, input_text=f"{system}\n{user}",
+                        output_text="".join(out_parts), source=self._source,
+                        accumulator=self._accumulator if self._accumulator is None or self._accumulator._source == self._source else None,
+                    )
+                except Exception:
+                    self._db.rollback()
+                    log.exception("record llm usage failed user_id=%s action=%s", self._user_id, self._action)
 
     def _paid(self) -> bool:
         from app.services.billing import enabled
@@ -441,7 +441,11 @@ class MeteredLLM(LLMProvider):
             billing.settle(self._db, reservation.id, *usage)
         except BaseException:
             self._db.rollback()
-            billing.interrupt_reservation(self._db, reservation.id)
+            usage = getattr(self._inner, "last_usage", None)
+            if usage is not None:
+                billing.settle(self._db, reservation.id, *usage)
+            else:
+                billing.interrupt_reservation(self._db, reservation.id)
             raise
         finally:
             self._inner._billing_require_usage = False

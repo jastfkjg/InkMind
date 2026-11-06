@@ -2,6 +2,7 @@ from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.llm.base import LLMProvider
+from app.llm.task_budget import TaskTokenBudget
 from app.llm.anthropic_llm import AnthropicLLM
 from app.llm.metered_llm import LLMUsageAccumulator, MeteredLLM
 from app.llm.openai_llm import DeepSeekLLM, KimiLLM, MiniMaxLLM, OpenAILLM, OpenAICompatibleLLM, QwenLLM
@@ -211,6 +212,7 @@ def resolve_llm_for_user(
     db: Session | None = None,
     action: str = "LLM调用",
     accumulator: LLMUsageAccumulator | None = None,
+    budget: TaskTokenBudget | None = None,
 ) -> LLMProvider:
     from app.services import billing
     if billing.enabled() and (user is None or db is None or getattr(user, "id", None) is None):
@@ -239,7 +241,7 @@ def resolve_llm_for_user(
                         provider=custom_llm.provider.lower().strip(),
                         action=action,
                         source="custom",
-                        accumulator=accumulator,
+                        accumulator=accumulator, budget=budget,
                     )
                 return llm
         if billing.enabled() and use_custom:
@@ -258,7 +260,7 @@ def resolve_llm_for_user(
                 provider=provider_name,
                 action=action,
                 source="builtin",
-                accumulator=accumulator,
+                accumulator=accumulator, budget=budget,
             )
     return llm
 

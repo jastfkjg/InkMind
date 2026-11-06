@@ -18,15 +18,18 @@ import logging
 import re
 from typing import Any
 
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
 from app.agent.memory import NovelMemory
 from app.agent.task_queue import AgentTask, AgentTaskQueue, AgentTaskStatus, get_task_queue
 from app.config import settings
 from app.language import Language
+from app.generation_limits import normalize_word_count, count_characters
 from app.llm.base import LLMProvider, calc_max_tokens_from_word_count
 from app.llm.providers import get_llm, resolve_llm_for_user
 from app.llm.ndjson_stream import filter_think_chunks
+from app.llm.chapter_output import parse_chapter_generation_json
+from app.llm.task_budget import TaskTokenBudget
 from app.models import Chapter, Character, Novel, User
 from app.prompts import get_prompt
 
@@ -81,6 +84,11 @@ def _format_context_pack(pack: dict[str, Any]) -> str:
                     f"- 第{item.get('chapter_number', '?')}章《{item.get('title', '')}》："
                     f"{_clip(str(item.get('summary') or ''), _SUMMARY_LINE_MAX)}"
                 )
+
+    ending = pack.get("previous_chapter_ending")
+    if isinstance(ending, dict) and ending.get("content"):
+        lines.append(f"【上章结尾原文（仅供衔接，不要重复）】《{ending.get('title', '')}》")
+        lines.append(str(ending["content"])[-1200:])
 
     characters = pack.get("active_characters", [])
     if isinstance(characters, list) and characters:
@@ -143,7 +151,7 @@ def _infer_expand_target_word_count(instruction: str, current_length: int) -> in
     text = instruction or ""
     explicit_numbers = [int(n) for n in re.findall(r"(\d{3,5})\s*(?:字|words?|字符)?", text, flags=re.IGNORECASE)]
     for value in explicit_numbers:
-        if 800 <= value <= 5000:
+        if 1000 <= value <= 5000:
             return value
     if re.search(r"(扩充|扩写|加长|拉长|目标字数|更长|丰富|丰满)", text):
         return min(5000, max(1600, int(current_length * 1.65)))
@@ -179,11 +187,13 @@ class SubAgentExecutor:
         novel: Novel,
         language: Language = "zh",
         user_id: int | None = None,
+        budget: TaskTokenBudget | None = None,
     ) -> None:
         self._db = db
         self._novel = novel
         self._language = language
         self._user_id = user_id
+        self._budget = budget
 
     def _resolve_llm(self, explicit_provider: str | None, action: str) -> LLMProvider:
         provider = _resolve_sub_agent_provider(explicit_provider)
@@ -203,6 +213,7 @@ class SubAgentExecutor:
             provider,
             db=self._db,
             action=action,
+            budget=self._budget,
         )
 
     async def _collect_streaming_text(
@@ -240,15 +251,14 @@ class SubAgentExecutor:
         if context_pack:
             context = _format_context_pack(context_pack)
             style_constraints = context_pack.get("style_constraints", {})
-            if not word_count and isinstance(style_constraints, dict):
+            if word_count is None and isinstance(style_constraints, dict):
                 word_count = style_constraints.get("target_word_count")
         else:
             memory = NovelMemory(self._db, self._novel)
             context = memory.build_context(chapter_summary)
 
-        word_count_req = ""
-        if word_count and 500 <= word_count <= 4000:
-            word_count_req = get_prompt("gen_word_count_req", self._language, count=word_count)
+        word_count = normalize_word_count(word_count)
+        word_count_req = get_prompt("gen_word_count_req", self._language, count=word_count)
 
         if fixed_title:
             system = get_prompt("gen_system_fixed_title", self._language, word_count_req=word_count_req)
@@ -272,17 +282,7 @@ class SubAgentExecutor:
             ),
             json_body_only=True,
         )).strip()
-        text = _strip_code_fence(raw)
-
-        title_out = ""
-        body_text = text
-        try:
-            data = json.loads(text)
-            if isinstance(data, dict):
-                title_out = str(data.get("title") or "").strip()
-                body_text = str(data.get("body") or "").strip()
-        except json.JSONDecodeError:
-            pass
+        title_out, body_text = parse_chapter_generation_json(raw, need_title=not bool(fixed_title))
 
         if fixed_title:
             title_out = fixed_title
@@ -290,7 +290,7 @@ class SubAgentExecutor:
         return {
             "title": title_out,
             "body": body_text,
-            "word_count": len(body_text),
+            "word_count": count_characters(body_text),
             "provider": sub_provider or settings.default_llm_provider,
         }
 
@@ -474,15 +474,24 @@ def register_sub_agent_handlers(
     novel: Novel,
     language: Language = "zh",
     user_id: int | None = None,
+    caller_id: str | None = None,
 ) -> SubAgentExecutor:
     executor = SubAgentExecutor(db, novel, language, user_id=user_id)
+    task_session_factory = sessionmaker(bind=db.get_bind())
+    novel_id = novel.id
 
-    queue.register_handler("generate_chapter", executor.execute_generate_chapter)
-    queue.register_handler("generate_summary", executor.execute_generate_summary)
-    queue.register_handler("generate_batch_plan", executor.execute_generate_batch_plan)
-    queue.register_handler("revise_chapter", executor.execute_revise_chapter)
-    queue.register_handler("append_chapter", executor.execute_append_chapter)
-    queue.register_handler("naming", executor.execute_naming)
+    for task_type in ("generate_chapter", "generate_summary", "generate_batch_plan", "revise_chapter", "append_chapter", "naming"):
+        async def execute(task: AgentTask, kind: str = task_type) -> dict[str, Any]:
+            with task_session_factory() as task_db:
+                task_novel = task_db.get(Novel, novel_id)
+                if task_novel is None or (user_id is not None and task_novel.user_id != user_id):
+                    raise ValueError("作品不存在或无权访问")
+                task_executor = SubAgentExecutor(
+                    task_db, task_novel, language, user_id=user_id,
+                    budget=task.budget,
+                )
+                return await getattr(task_executor, f"execute_{kind}")(task)
+        queue.register_handler(task_type, execute, caller_id=caller_id)
 
     return executor
 

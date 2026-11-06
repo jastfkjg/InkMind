@@ -2,6 +2,8 @@ from datetime import datetime
 from typing import Literal
 from pydantic import BaseModel, Field
 
+from app.generation_limits import DEFAULT_WORD_COUNT, TargetWordCount
+
 from app.models import TaskStatus, TaskType
 
 
@@ -55,7 +57,7 @@ class CreateSingleTaskIn(BaseModel):
     title: str | None = None
     summary: str
     fixed_title: str | None = None
-    word_count: int | None = None
+    word_count: TargetWordCount = DEFAULT_WORD_COUNT
     task_type: Literal["single_chapter", "rewrite_chapter", "append_chapter"] = "single_chapter"
 
 
@@ -64,7 +66,7 @@ class CreateBatchTaskIn(BaseModel):
     after_chapter_id: int | None = None
     total_summary: str
     chapter_count: int = Field(..., ge=1, le=20)
-    word_count: int | None = None
+    word_count: TargetWordCount = DEFAULT_WORD_COUNT
 
 
 class BatchPlanChapter(BaseModel):

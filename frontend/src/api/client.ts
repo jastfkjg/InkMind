@@ -1,4 +1,5 @@
 import axios, { AxiosError } from "axios";
+import { DEFAULT_TARGET_WORD_COUNT } from "@/utils/generationOptions";
 import type { BackgroundTask, Chapter, ChapterVersion, ChapterVersionDiff, Character, CreateBatchTaskRequest, CreateSingleTaskRequest, CustomLlmInfo, LlmProvidersResponse, LlmUsageSummary, Memo, Novel, NovelListItem, TaskProgress, User } from "@/types";
 import type {
   WorkflowProgress,
@@ -315,6 +316,7 @@ export async function generateChapter(
     chapterId?: number | null;
     title?: string | null;
     lockTitle?: boolean;
+    wordCount?: number;
     onToken?: (chunk: string) => void;
     onProgress?: (progress: ProgressEvent) => void;
   }
@@ -327,6 +329,7 @@ export async function generateChapter(
       chapter_id: options?.chapterId ?? null,
       title: options?.title?.trim() ? options.title.trim() : null,
       lock_title: options?.lockTitle ?? false,
+      word_count: options?.wordCount ?? DEFAULT_TARGET_WORD_COUNT,
     },
     options
   );
@@ -359,13 +362,14 @@ export async function generateChapterBatch(
   payload: {
     chapter_count: number;
     total_summary: string;
+    word_count?: number;
     after_chapter_id?: number | null;
   },
   options?: AiStreamOptions
 ) {
   const r = await postNdjsonAi(
     `/novels/${novelId}/chapters/generate-batch`,
-    payload,
+    { ...payload, word_count: payload.word_count ?? DEFAULT_TARGET_WORD_COUNT },
     options
   );
   if (!r.chapters) throw new Error("未收到批量章节数据");
@@ -710,6 +714,7 @@ export async function createSingleBackgroundTask(payload: CreateSingleTaskReques
     summary: payload.summary,
     fixed_title: payload.fixed_title?.trim() || null,
     task_type: payload.task_type || "single_chapter",
+    word_count: payload.word_count ?? DEFAULT_TARGET_WORD_COUNT,
   });
   return data;
 }
@@ -720,6 +725,7 @@ export async function createBatchBackgroundTask(payload: CreateBatchTaskRequest)
     after_chapter_id: payload.after_chapter_id ?? null,
     total_summary: payload.total_summary,
     chapter_count: Math.max(1, Math.min(20, payload.chapter_count)),
+    word_count: payload.word_count ?? DEFAULT_TARGET_WORD_COUNT,
   });
   return data;
 }
@@ -1133,6 +1139,7 @@ export function generateChapterSse(
     chapterId?: number | null;
     title?: string | null;
     lockTitle?: boolean;
+    wordCount?: number;
     signal?: AbortSignal;
   }
 ): Promise<void> {
@@ -1156,6 +1163,7 @@ export function generateChapterSse(
         chapter_id: options?.chapterId ?? null,
         title: options?.title?.trim() ? options.title.trim() : null,
         lock_title: options?.lockTitle ?? false,
+        word_count: options?.wordCount ?? DEFAULT_TARGET_WORD_COUNT,
       },
       wrappedHandlers,
       { signal: options?.signal }
@@ -1235,11 +1243,11 @@ export function agentChat(
   sessionId: string,
   message: string,
   handlers: SseEventHandler,
-  options?: { signal?: AbortSignal }
+  options?: { signal?: AbortSignal; targetWordCount?: number }
 ): Promise<{ close: () => void }> {
   return connectSse(
     `/novels/${novelId}/agent/chat`,
-    { session_id: sessionId, message },
+    { session_id: sessionId, message, target_word_count: options?.targetWordCount ?? DEFAULT_TARGET_WORD_COUNT },
     handlers,
     options
   );

@@ -74,6 +74,7 @@ echo ""
 # 导出环境变量
 export VITE_FRONTEND_PORT=$FRONTEND_PORT
 export VITE_BACKEND_PORT=$BACKEND_PORT
+export BILLING_AGENT_PROXY_BASE_URL="${BILLING_AGENT_PROXY_BASE_URL:-http://127.0.0.1:$BACKEND_PORT/billing/agent-proxy}"
 
 # 切换到 frontend 目录并运行 concurrently
 cd frontend

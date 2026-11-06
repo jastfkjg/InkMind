@@ -18,6 +18,7 @@ from typing import Any, Optional
 
 from sqlalchemy.orm import Session
 
+from app.generation_limits import normalize_word_count
 from app.llm.base import LLMProvider
 from app.language import Language
 from app.models import Novel, User
@@ -124,8 +125,7 @@ class WorkflowEngine:
             WorkflowState: 工作流状态
         """
         context: dict[str, Any] = {}
-        if word_count:
-            context["word_count"] = word_count
+        context["word_count"] = normalize_word_count(word_count)
 
         if chapter_summary:
             context["predefined_summary"] = chapter_summary

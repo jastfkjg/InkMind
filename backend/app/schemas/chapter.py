@@ -3,6 +3,8 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, field_serializer
 
+from app.generation_limits import DEFAULT_WORD_COUNT, TargetWordCount
+
 
 def _utc_dt(v: datetime) -> datetime:
     """Ensure datetime is treated as UTC in ISO format."""
@@ -82,11 +84,8 @@ class ChapterGenerateIn(BaseModel):
         default=False,
         description="为 true 时强制沿用 title；否则即便当前章节原本有标题，也允许模型重新拟题",
     )
-    word_count: int | None = Field(
-        default=None,
-        ge=1000,
-        le=4000,
-        description="期望生成的正文字数（1000-4000字），模型会尽量接近但不保证严格符合",
+    word_count: TargetWordCount = Field(
+        default=DEFAULT_WORD_COUNT, description="目标正文字数（1000–5000，默认4000，允许上下浮动10%）",
     )
 
 
@@ -102,11 +101,8 @@ class ChapterBatchGenerateIn(BaseModel):
         default=None,
         description="从该章节之后插入生成；为空则追加到全书末尾",
     )
-    word_count: int | None = Field(
-        default=None,
-        ge=500,
-        le=4000,
-        description="期望生成的每章正文字数（500-4000字），模型会尽量接近但不保证严格符合",
+    word_count: TargetWordCount = Field(
+        default=DEFAULT_WORD_COUNT, description="目标正文字数（1000–5000，默认4000，允许上下浮动10%）",
     )
 
 

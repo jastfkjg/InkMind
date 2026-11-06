@@ -20,6 +20,7 @@ import uuid
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Callable, Awaitable
+from app.llm.task_budget import TaskTokenBudget, get_session_budget
 
 log = logging.getLogger(__name__)
 
@@ -48,6 +49,8 @@ class AgentTask:
     started_at: float | None = None
     completed_at: float | None = None
     caller_id: str | None = None
+    budget: TaskTokenBudget | None = field(default=None, repr=False)
+    handler: Any = field(default=None, repr=False)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -98,6 +101,7 @@ class AgentTaskQueue:
         self._queue: asyncio.Queue[AgentTask] = asyncio.Queue(maxsize=max_queue_size)
         self._tasks: dict[str, AgentTask] = {}
         self._handlers: dict[str, TaskHandler] = {}
+        self._caller_handlers: dict[str, dict[str, TaskHandler]] = {}
         self._submission_subscribers: dict[str, list[asyncio.Queue[AgentTask]]] = {}
         self._workers: list[asyncio.Task] = []
         self._max_workers = max_workers
@@ -107,8 +111,14 @@ class AgentTaskQueue:
     def active_count(self) -> int:
         return sum(task.status in (AgentTaskStatus.PENDING, AgentTaskStatus.RUNNING) for task in list(self._tasks.values()))
 
-    def register_handler(self, task_type: str, handler: TaskHandler) -> None:
-        self._handlers[task_type] = handler
+    def register_handler(self, task_type: str, handler: TaskHandler, *, caller_id: str | None = None) -> None:
+        if caller_id:
+            self._caller_handlers.setdefault(caller_id, {})[task_type] = handler
+        else:
+            self._handlers[task_type] = handler
+
+    def unregister_caller(self, caller_id: str) -> None:
+        self._caller_handlers.pop(caller_id, None)
 
     async def start(self) -> None:
         if self._running:
@@ -133,7 +143,8 @@ class AgentTaskQueue:
         *,
         caller_id: str | None = None,
     ) -> str:
-        if task_type not in self._handlers:
+        handler = self._caller_handlers.get(caller_id or "", {}).get(task_type) or self._handlers.get(task_type)
+        if handler is None:
             raise ValueError(f"未注册的任务类型: {task_type}")
 
         task_id = f"atask_{uuid.uuid4().hex[:12]}"
@@ -142,6 +153,8 @@ class AgentTaskQueue:
             task_type=task_type,
             params=params,
             caller_id=caller_id,
+            budget=get_session_budget(caller_id),
+            handler=handler,
         )
 
         async with self._lock:
@@ -243,7 +256,7 @@ class AgentTaskQueue:
             if task.status == AgentTaskStatus.CANCELLED:
                 continue
 
-            handler = self._handlers.get(task.task_type)
+            handler = task.handler or self._handlers.get(task.task_type)
             if handler is None:
                 task.status = AgentTaskStatus.FAILED
                 task.error = f"未注册的任务类型: {task.task_type}"

@@ -1,0 +1,7 @@
+.target-word-count { margin-bottom: 12px; }
+.target-word-count__row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 12px; }
+.target-word-count__row label { font-size: 13px; color: var(--write-body, var(--ink-soft)); }
+.target-word-count select { min-height: 44px; max-width: 100%; padding: 6px 8px; border: 1px solid var(--write-hairline, var(--border)); border-radius: 6px; background: var(--write-canvas, var(--bg)); color: var(--write-ink, var(--ink)); font: inherit; font-size: 13px; }
+.target-word-count select:focus-visible { outline: 2px solid var(--write-accent, var(--accent)); outline-offset: 2px; }
+.target-word-count select:disabled { opacity: 0.6; }
+.target-word-count p { margin: 5px 0 0; font-size: 12px; line-height: 1.5; color: var(--write-muted, var(--muted)); }

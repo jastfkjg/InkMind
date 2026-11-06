@@ -104,6 +104,7 @@ async function startBackend(): Promise<void> {
       DESKTOP_MODE: "true",
       DESKTOP_SESSION_TOKEN: desktopSessionToken,
       DESKTOP_FRONTEND_DIR: frontendDir,
+      BILLING_AGENT_PROXY_BASE_URL: `${apiBaseUrl}/billing/agent-proxy`,
       OTEL_ENABLED: "false",
       PROMETHEUS_ENABLED: "false"
     },

@@ -4,6 +4,7 @@ from openai import APIConnectionError, APIError, APITimeoutError, OpenAI, RateLi
 
 from app.config import settings
 from app.llm.base import LLMProvider
+from app.llm.chapter_output import check_completion_reason
 from app.llm.llm_errors import LLMRequestError, wrap_openai_error
 
 
@@ -65,7 +66,7 @@ class OpenAICompatibleLLM(LLMProvider):
         t = self._chat_temperature()
         if t is not None:
             payload["temperature"] = t
-        if getattr(self, "_billing_require_usage", False):
+        if getattr(self, "_billing_require_usage", False) or getattr(self, "_budget_require_usage", False):
             payload["stream_options"] = {"include_usage": True}
         if max_tokens is not None:
             if self._model.lower().startswith(("o1", "o3", "o4", "gpt-5")):
@@ -79,13 +80,19 @@ class OpenAICompatibleLLM(LLMProvider):
         except Exception as e:
             raise LLMRequestError(str(e) or "OpenAI 兼容接口请求失败") from e
 
+        finish_reason: str | None = None
         try:
             for chunk in stream:
                 if chunk.usage:
                     self.last_usage = (chunk.usage.prompt_tokens, chunk.usage.completion_tokens)
                 choice = chunk.choices[0] if chunk.choices else None
+                if choice and choice.finish_reason is not None:
+                    finish_reason = choice.finish_reason
                 if choice and choice.delta.content:
                     yield choice.delta.content
+            # Usage may arrive after the terminal choice, so validate only once
+            # the stream has drained. Failed drafts still have measurable usage.
+            check_completion_reason(finish_reason, provider="openai")
         finally:
             stream.close()
 

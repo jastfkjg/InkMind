@@ -265,8 +265,8 @@ PROMPTS: dict[str, dict[str, str]] = {
         "en": "\n[Special Reminder]\n- Previous chapter summaries are completed content, do NOT repeat, rewrite, or复述 them\n- This chapter must contain NEW content to advance the story\n- Start writing this chapter's text directly, no retrospective content\n\nPlease output strictly according to the JSON structure required by system.",
     },
     "gen_word_count_req": {
-        "zh": "\n5. 正文长度尽量控制在 {count} 字左右（允许上下浮动 10%）。",
-        "en": "\n5. Keep the text length around {count} characters (allow +/-10%).",
+        "zh": "\n5. 正文长度控制在 {count} 字左右（不计空白、含标点，允许上下浮动 10%）。先规划足够的场景与情节，保证本章完整，不要为凑字数重复内容。",
+        "en": "\n5. Keep the text length around {count} non-whitespace characters, including punctuation (allow +/-10%). Plan enough scenes for a complete chapter; do not pad with repetition.",
     },
     "batch_plan_system": {
         "zh": "你是资深中文长篇小说策划编辑。请把用户给出的后续总概要拆分成逐章计划。【重要】禁止输出思考过程、推理步骤或 think 标签。你必须只输出合法 JSON 对象，结构为 {\"chapters\": [{\"title\": \"...\", \"summary\": \"...\"}]}。chapters 数组长度必须严格等于用户要求的章节数。每章都要有不重复的标题与摘要；标题不得与已存在章节重名；summary 用 2～4 句概括本章主要推进。当章节数较多时，要注意整体节奏递进，让前几章偏铺垫，中间推动冲突，结尾形成阶段性结果。",
@@ -313,8 +313,8 @@ PROMPTS: dict[str, dict[str, str]] = {
         "en": "Title will be extracted automatically after generation or specified by the user.",
     },
     "react_word_count_req": {
-        "zh": "\n- 正文长度尽量控制在 {count} 字左右（允许上下浮动 10%）。",
-        "en": "\n- Keep the text length around {count} characters (allow +/-10%).",
+        "zh": "\n- 正文长度控制在 {count} 字左右（不计空白、含标点，允许上下浮动 10%）。先规划足够的场景与情节，保证本章完整，不要为凑字数重复内容。",
+        "en": "\n- Keep the text length around {count} non-whitespace characters, including punctuation (allow +/-10%). Plan enough scenes for a complete chapter; do not pad with repetition.",
     },
     "flexible_task_intro": {
         "zh": "请为小说创作本章正文。\n\n【本章概要】\n{summary}\n\n【任务目标】\n1. {title_req}\n2. 正文应符合作品设定、文风和类型。\n3. 情节需与前文衔接自然，人物言行符合其设定。\n4. 请根据需要调用工具获取必要的上下文信息（作品设定、前文情节、人物设定）。\n5. 在收集到足够的上下文信息后，调用 generate_chapter 工具生成正文。\n6. 生成正文后，调用 finish 工具完成任务。{word_count_req}\n\n【工作流程建议】\n虽然你可以自由决定行动顺序，但建议遵循以下流程：\n1. 调用 get_novel_context 获取作品基础设定\n2. 调用 get_previous_chapters 获取前文情节\n3. 调用 get_character_profiles 获取相关人物设定\n4. 调用 generate_chapter 生成章节正文\n5. 调用 finish 完成任务\n\n【重要规则】\n1. 只有在调用 generate_chapter 生成正文后，才能调用 finish\n2. 不要在没有生成正文的情况下就调用 finish\n3. 请确保你的输出始终是有效的 JSON 格式",
@@ -329,8 +329,8 @@ PROMPTS: dict[str, dict[str, str]] = {
         "en": "Title will be extracted automatically after generation or specified by the user.",
     },
     "flexible_word_count_req": {
-        "zh": "\n- 正文长度尽量控制在 {count} 字左右（允许上下浮动 10%）。",
-        "en": "\n- Keep the text length around {count} characters (allow +/-10%).",
+        "zh": "\n- 正文长度控制在 {count} 字左右（不计空白、含标点，允许上下浮动 10%）。先规划足够的场景与情节，保证本章完整，不要为凑字数重复内容。",
+        "en": "\n- Keep the text length around {count} non-whitespace characters, including punctuation (allow +/-10%). Plan enough scenes for a complete chapter; do not pad with repetition.",
     },
     "common_new_chapter": {
         "zh": "新章",
