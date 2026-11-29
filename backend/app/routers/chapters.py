@@ -146,7 +146,7 @@ def generate_chapter(
 
     req_title = (body.title or "").strip()
     fixed_title = req_title if body.lock_title and req_title else None
-    word_count = body.word_count
+    word_count = body.word_count or user.default_chapter_word_count
     provider_name = normalize_provider_name(None, user)
 
     agent_mode = getattr(user, "agent_mode", "flexible")
@@ -322,7 +322,7 @@ def generate_chapter_sse(
 
     req_title = (body.title or "").strip()
     fixed_title = req_title if body.lock_title and req_title else None
-    word_count = body.word_count
+    word_count = body.word_count or user.default_chapter_word_count
     provider_name = normalize_provider_name(None, user)
 
     agent_mode = getattr(user, "agent_mode", "flexible")
@@ -560,7 +560,7 @@ def generate_chapter_batch(
         if latest is not None and anchor.id != latest.id:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="批量生成仅支持从最新章节开始")
 
-    word_count = body.word_count
+    word_count = body.word_count or user.default_chapter_word_count
     provider_name = normalize_provider_name(None, user)
 
     def gen():

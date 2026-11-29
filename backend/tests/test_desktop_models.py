@@ -28,7 +28,7 @@ class DesktopModelsTest(unittest.TestCase):
         with patch("app.agent.claude_orchestrator.SessionLocal"), \
              patch("app.agent.claude_orchestrator._build_mcp_server", return_value={}), \
              patch("app.llm.providers.resolve_agent_llm_for_user", return_value=config):
-            options = _build_agent_options(1, "fixture-session")
+            options = _build_agent_options("fixture-session")
         options.cli_path = "/fixture/claude"
         transport = SubprocessCLITransport(prompt="hi", options=options)
         command = transport._build_command()

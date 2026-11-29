@@ -9,6 +9,7 @@ export type User = {
 
   agent_mode?: string;
   max_llm_iterations?: number;
+  default_chapter_word_count?: number;
   max_tokens_per_task?: number;
   enable_auto_audit?: boolean;
   preview_before_save?: boolean;

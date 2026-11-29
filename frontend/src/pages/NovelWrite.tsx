@@ -144,7 +144,7 @@ export default function NovelWrite() {
   const [busy, setBusy] = useState(false);
   const [summaryInspireBusy, setSummaryInspireBusy] = useState(false);
   const [batchSummaryInspireBusy, setBatchSummaryInspireBusy] = useState(false);
-  const [targetWordCount, setTargetWordCount] = useState(DEFAULT_TARGET_WORD_COUNT);
+  const [targetWordCount, setTargetWordCount] = useState<number>();
   const [generateTab, setGenerateTab] = useState<GenerateTab>("single");
   const [generateMode, setGenerateMode] = useState<"foreground" | "background">("foreground");
   const [singleGenerateTitle, setSingleGenerateTitle] = useState("");
@@ -660,7 +660,8 @@ export default function NovelWrite() {
     setSelectionRange(null);
     setSelectionPanel(null);
     setEvaluatePanelPos(null);
-  }, [activeId]);
+    setTargetWordCount(undefined);
+  }, [activeId, id, user?.id]);
 
   useEffect(() => {
     if (!isLatestChapter && generateTab === "batch") {
@@ -2113,7 +2114,7 @@ export default function NovelWrite() {
                   </div>
                 ) : null}
 
-                <TargetWordCount value={targetWordCount} onChange={setTargetWordCount} disabled={busy} perChapter={generateTab === "batch"} />
+                <TargetWordCount defaultCount={user?.default_chapter_word_count ?? DEFAULT_TARGET_WORD_COUNT} value={targetWordCount} onChange={setTargetWordCount} disabled={busy} perChapter={generateTab === "batch"} />
 
                 {generateTab === "single" ? (
                   <>

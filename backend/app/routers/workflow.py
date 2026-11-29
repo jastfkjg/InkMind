@@ -18,7 +18,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-from app.generation_limits import DEFAULT_WORD_COUNT, TargetWordCount
+from app.generation_limits import TargetWordCount
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
@@ -54,7 +54,7 @@ class CreateWorkflowRequest(BaseModel):
     target_chapter_count: Optional[int] = Field(default=None, description="目标章节数")
     chapter_summary: Optional[str] = Field(default=None, description="预定义的章节概要")
     fixed_title: Optional[str] = Field(default=None, description="固定标题")
-    word_count: TargetWordCount = Field(default=DEFAULT_WORD_COUNT, description="目标字数，默认4000")
+    word_count: TargetWordCount | None = Field(default=None, description="目标正文字数，省略时使用作者的写作偏好")
     additional_context: Optional[dict[str, Any]] = Field(default=None, description="额外的上下文")
 
 
@@ -200,8 +200,7 @@ def create_workflow(
     context: dict[str, Any] = {}
     if body.additional_context:
         context.update(body.additional_context)
-    if body.word_count:
-        context["word_count"] = body.word_count
+    context["word_count"] = body.word_count or user.default_chapter_word_count
     if body.chapter_summary:
         context["predefined_summary"] = body.chapter_summary
     if body.fixed_title:

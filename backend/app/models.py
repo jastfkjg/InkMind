@@ -13,6 +13,7 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
+from app.generation_limits import DEFAULT_WORD_COUNT
 
 VersionChangeType = Literal[
     "manual",
@@ -68,6 +69,7 @@ class User(Base):
 
     agent_mode: Mapped[str] = mapped_column(String(32), default="flexible")
     max_llm_iterations: Mapped[int] = mapped_column(Integer, default=10)
+    default_chapter_word_count: Mapped[int] = mapped_column(Integer, default=DEFAULT_WORD_COUNT, server_default=str(DEFAULT_WORD_COUNT))
     max_tokens_per_task: Mapped[int] = mapped_column(Integer, default=50000)
     enable_auto_audit: Mapped[bool] = mapped_column(Boolean, default=True)
     preview_before_save: Mapped[bool] = mapped_column(Boolean, default=True)

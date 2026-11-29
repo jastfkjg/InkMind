@@ -18,6 +18,7 @@ import contextvars
 import json
 import logging
 import re
+from collections.abc import Callable
 from typing import Any
 
 from claude_agent_sdk import tool
@@ -37,12 +38,18 @@ _cv_novel_id: contextvars.ContextVar[int] = contextvars.ContextVar("novel_id", d
 _cv_session_id: contextvars.ContextVar[str] = contextvars.ContextVar("session_id", default="")
 _SESSION_ID_BY_NOVEL_ID: dict[int, str] = {}
 
-_DEFAULT_TARGET_WORD_COUNT = DEFAULT_WORD_COUNT
+_cv_chapter_target: contextvars.ContextVar[Callable[[], int]] = contextvars.ContextVar(
+    "chapter_length_preference", default=lambda: DEFAULT_WORD_COUNT,
+)
 _CONTEXT_PACK_CACHE: dict[str, dict[str, Any]] = {}
 _TASK_OUTPUT_OVERRIDES: dict[str, dict[str, dict[str, str]]] = {}
 
 
-def init_tool_context(db_session_factory: Any, novel_id: int, session_id: str = "") -> None:
+def init_tool_context(
+    db_session_factory: Any, novel_id: int, session_id: str, chapter_target: Callable[[], int],
+) -> None:
+    # A reused SDK client keeps its original context, so read the current turn's target lazily.
+    _cv_chapter_target.set(chapter_target)
     _cv_db_session_factory.set(db_session_factory)
     _cv_novel_id.set(novel_id)
     _cv_session_id.set(session_id)
@@ -95,6 +102,9 @@ def _infer_memo_bucket(title: str, body: str) -> str:
 
 
 def _extract_target_word_count(value: Any) -> int:
+    if value is None:
+        current_target = _cv_chapter_target.get()
+        value = current_target()
     return normalize_word_count(value)
 
 
@@ -498,7 +508,8 @@ async def dispatch_generation_task(args: dict[str, Any]) -> dict[str, Any]:
 
     if task_type == "generate_chapter":
         style = params.get("context_pack", {}).get("style_constraints", {})
-        params["word_count"] = normalize_word_count(params.get("word_count") if params.get("word_count") is not None else style.get("target_word_count"))
+        target = params.get("word_count")
+        params["word_count"] = _extract_target_word_count(target if target is not None else style.get("target_word_count"))
 
     queue = get_task_queue()
     task_id = await queue.submit(task_type=task_type, params=params, caller_id=_get_session_id())

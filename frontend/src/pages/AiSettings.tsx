@@ -30,6 +30,7 @@ import {
 } from "@/api/client";
 import type { LlmProvidersResponse, CustomLlmInfo } from "@/types";
 
+import { DEFAULT_TARGET_WORD_COUNT } from "@/utils/generationOptions";
 import { llmSelection, llmProviderSelection } from "@/utils/llmSelection";
 
 const { Content } = Layout;
@@ -42,12 +43,14 @@ type AiPreferences = {
   agent_mode: AgentMode;
   max_llm_iterations: number;
   max_tokens_per_task: number;
+  default_chapter_word_count: number;
   enable_auto_audit: boolean;
   preview_before_save: boolean;
   auto_audit_min_score: number;
   ai_language: string | null;
 };
 const emptyPreferences: AiPreferences = {
+  default_chapter_word_count: DEFAULT_TARGET_WORD_COUNT,
   agent_mode: "flexible", max_llm_iterations: 10, max_tokens_per_task: 50000,
   enable_auto_audit: true, preview_before_save: true, auto_audit_min_score: 60, ai_language: "follow",
 };
@@ -217,6 +220,7 @@ export default function AiSettings() {
     initialize({
       agent_mode: (user.agent_mode || "flexible") as AgentMode,
       max_llm_iterations: user.max_llm_iterations || 10,
+      default_chapter_word_count: user.default_chapter_word_count ?? DEFAULT_TARGET_WORD_COUNT,
       max_tokens_per_task: user.max_tokens_per_task || 50000,
       enable_auto_audit: user.enable_auto_audit ?? true,
       preview_before_save: user.preview_before_save ?? true,
@@ -224,7 +228,7 @@ export default function AiSettings() {
       ai_language: user.ai_language || "follow",
     });
   // Switching a model must not discard edits in another settings section.
-  }, [user?.id, user?.agent_mode, user?.max_llm_iterations, user?.max_tokens_per_task,
+  }, [user?.id, user?.default_chapter_word_count, user?.agent_mode, user?.max_llm_iterations, user?.max_tokens_per_task,
     user?.enable_auto_audit, user?.preview_before_save, user?.auto_audit_min_score, user?.ai_language, initialize]);
 
   const getModelsForProviderValue = useCallback(
@@ -584,6 +588,17 @@ export default function AiSettings() {
             </>}
           </section>
           <section hidden={settingsSection !== "preferences"} aria-label={t("settings_section_preferences")}>
+            <div className="ai-setting-row">
+              <div>
+                <label htmlFor="aiSettings_default_chapter_word_count">{t("ai_settings_default_chapter_length")}</label>
+                <p id="chapter-length-help">{t("ai_settings_default_chapter_length_hint")}</p>
+              </div>
+              <Form.Item name="default_chapter_word_count" className="ai-setting-control"
+                rules={[{ required: true, type: "integer", min: 1000, max: 5000, message: t("ai_settings_default_chapter_length_error") }]}>
+                <InputNumber size="large" inputMode="numeric" changeOnBlur={false}
+                  step={1} aria-describedby="chapter-length-help" suffix={t("ai_settings_character_unit")} />
+              </Form.Item>
+            </div>
             <div className="ai-setting-row">
               <div><label htmlFor="aiSettings_preview_before_save">{t("ai_settings_preview_confirm")}</label><p>{t("ai_preview_hint_short")}</p></div>
               <Form.Item name="preview_before_save" valuePropName="checked" noStyle><Switch id="aiSettings_preview_before_save" aria-label={t("ai_settings_preview_confirm")} /></Form.Item>

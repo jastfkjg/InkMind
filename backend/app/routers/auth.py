@@ -128,6 +128,9 @@ def update_me(body: UserUpdate, user: CurrentUser, db: Session = Depends(get_db)
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="max_llm_iterations 必须在 1-50 之间")
         user.max_llm_iterations = v or 10
 
+    if "default_chapter_word_count" in data:
+        user.default_chapter_word_count = data["default_chapter_word_count"]
+
     if "max_tokens_per_task" in data:
         v = data["max_tokens_per_task"]
         if v is not None and (v < 1000 or v > 500000):

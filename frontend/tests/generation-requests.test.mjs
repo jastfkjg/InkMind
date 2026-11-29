@@ -20,9 +20,9 @@ client.api.defaults.adapter = async (config) => {
   return { data: {}, status: 200, statusText: 'OK', headers: {}, config };
 };
 
-test('chapter length reaches all generation transports, with a consistent default', async () => {
+test('chapter length reaches all generation transports, while omitted values inherit the account preference', async () => {
   for (const count of [undefined, 3000, 5000]) {
-    const expected = count ?? 4000;
+    const expected = count;
     await client.generateChapter(1, '概要', { wordCount: count });
     assert.equal(requests.at(-1).body.word_count, expected);
     await client.generateChapterBatch(1, { chapter_count: 2, total_summary: '总概要', word_count: count });

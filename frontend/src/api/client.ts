@@ -1,5 +1,4 @@
 import axios, { AxiosError } from "axios";
-import { DEFAULT_TARGET_WORD_COUNT } from "@/utils/generationOptions";
 import type { BackgroundTask, Chapter, ChapterVersion, ChapterVersionDiff, Character, CreateBatchTaskRequest, CreateSingleTaskRequest, CustomLlmInfo, LlmProvidersResponse, LlmUsageSummary, Memo, Novel, NovelListItem, TaskProgress, User } from "@/types";
 import type {
   WorkflowProgress,
@@ -244,6 +243,7 @@ export async function patchAuthMe(payload: {
   preferred_llm_model?: string | null;
   agent_mode?: string | null;
   max_llm_iterations?: number | null;
+  default_chapter_word_count?: number;
   max_tokens_per_task?: number | null;
   enable_auto_audit?: boolean | null;
   preview_before_save?: boolean | null;
@@ -329,7 +329,7 @@ export async function generateChapter(
       chapter_id: options?.chapterId ?? null,
       title: options?.title?.trim() ? options.title.trim() : null,
       lock_title: options?.lockTitle ?? false,
-      word_count: options?.wordCount ?? DEFAULT_TARGET_WORD_COUNT,
+      word_count: options?.wordCount,
     },
     options
   );
@@ -369,7 +369,7 @@ export async function generateChapterBatch(
 ) {
   const r = await postNdjsonAi(
     `/novels/${novelId}/chapters/generate-batch`,
-    { ...payload, word_count: payload.word_count ?? DEFAULT_TARGET_WORD_COUNT },
+    payload,
     options
   );
   if (!r.chapters) throw new Error("未收到批量章节数据");
@@ -714,7 +714,7 @@ export async function createSingleBackgroundTask(payload: CreateSingleTaskReques
     summary: payload.summary,
     fixed_title: payload.fixed_title?.trim() || null,
     task_type: payload.task_type || "single_chapter",
-    word_count: payload.word_count ?? DEFAULT_TARGET_WORD_COUNT,
+    word_count: payload.word_count,
   });
   return data;
 }
@@ -725,7 +725,7 @@ export async function createBatchBackgroundTask(payload: CreateBatchTaskRequest)
     after_chapter_id: payload.after_chapter_id ?? null,
     total_summary: payload.total_summary,
     chapter_count: Math.max(1, Math.min(20, payload.chapter_count)),
-    word_count: payload.word_count ?? DEFAULT_TARGET_WORD_COUNT,
+    word_count: payload.word_count,
   });
   return data;
 }
@@ -1163,7 +1163,7 @@ export function generateChapterSse(
         chapter_id: options?.chapterId ?? null,
         title: options?.title?.trim() ? options.title.trim() : null,
         lock_title: options?.lockTitle ?? false,
-        word_count: options?.wordCount ?? DEFAULT_TARGET_WORD_COUNT,
+        word_count: options?.wordCount,
       },
       wrappedHandlers,
       { signal: options?.signal }
@@ -1247,7 +1247,7 @@ export function agentChat(
 ): Promise<{ close: () => void }> {
   return connectSse(
     `/novels/${novelId}/agent/chat`,
-    { session_id: sessionId, message, target_word_count: options?.targetWordCount ?? DEFAULT_TARGET_WORD_COUNT },
+    { session_id: sessionId, message, target_word_count: options?.targetWordCount },
     handlers,
     options
   );

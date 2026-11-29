@@ -421,7 +421,7 @@ export default function AiAssistantFloating({ novelId }: AiAssistantFloatingProp
   const [session, setSession] = useState<AgentSession | null>(null);
   const [messages, setMessages] = useState<AgentMessage[]>([]);
   const [agentSteps, setAgentSteps] = useState<SseAgentStepData[]>([]);
-  const [targetWordCount, setTargetWordCount] = useState(DEFAULT_TARGET_WORD_COUNT);
+  const [targetWordCount, setTargetWordCount] = useState<number>();
   const [input, setInput] = useState("");
   const [attachments, setAttachments] = useState<UploadedAttachment[]>([]);
   const [isLoading, setIsLoading] = useState(false);
@@ -728,6 +728,7 @@ export default function AiAssistantFloating({ novelId }: AiAssistantFloatingProp
       ...message, actionButtons: undefined,
       taskSections: message.taskSections?.map(section => ({ ...section, saving: false })),
     })) : []);
+    setTargetWordCount(undefined);
     setLoadedHistoryKey(historyKey);
     setIsLoading(false);
     setAgentSteps([]);
@@ -1197,6 +1198,7 @@ export default function AiAssistantFloating({ novelId }: AiAssistantFloatingProp
     setPendingQuestion(null);
     setAgentSteps([]);
     setMessages([]);
+    setTargetWordCount(undefined);
     setInput("");
     setAttachments([]);
     setEditorSelection(null);
@@ -1643,7 +1645,7 @@ export default function AiAssistantFloating({ novelId }: AiAssistantFloatingProp
           )}
 
           <div className="agent-input-container">
-            <TargetWordCount value={targetWordCount} onChange={setTargetWordCount} disabled={isLoading || !activeNovelId} assistant />
+            <TargetWordCount defaultCount={user?.default_chapter_word_count ?? DEFAULT_TARGET_WORD_COUNT} value={targetWordCount} onChange={setTargetWordCount} disabled={isLoading || !activeNovelId} assistant />
             <div
               ref={composerRef}
               className={`agent-input-shell${isWorkMenuOpen || isUploadMenuOpen || isChapterMenuOpen ? " agent-input-shell--menu-open" : ""}`}

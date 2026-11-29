@@ -90,7 +90,7 @@ def create_single_task(
         title=body.title,
         summary=body.summary,
         fixed_title=body.fixed_title,
-        word_count=body.word_count,
+        word_count=body.word_count or user.default_chapter_word_count,
         agent_mode=user.agent_mode,
         max_iterations=user.max_llm_iterations,
     )
@@ -130,7 +130,7 @@ def create_batch_task(
         after_chapter_id=body.after_chapter_id,
         total_summary=body.total_summary,
         chapter_count=body.chapter_count,
-        word_count=body.word_count,
+        word_count=body.word_count or user.default_chapter_word_count,
         agent_mode=user.agent_mode,
         max_iterations=user.max_llm_iterations,
     )

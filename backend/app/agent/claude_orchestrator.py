@@ -50,6 +50,7 @@ from app.agent.sub_agent import register_sub_agent_handlers
 from app.agent.task_queue import get_task_queue
 from app.config import settings
 from app.database import SessionLocal
+from app.generation_limits import DEFAULT_WORD_COUNT
 from app.language import Language
 from app.llm.anthropic_auth import resolve_claude_auth_mode
 from app.llm.metered_llm import LLMUsageAccumulator
@@ -155,7 +156,7 @@ class OrchestratorSession:
     novel_id: int
     user_id: int
     budget_in_progress: bool = False
-    target_word_count: int = 4000
+    target_word_count: int = DEFAULT_WORD_COUNT
     sdk_client: ClaudeSDKClient | None = None
     pending_question: dict[str, Any] | None = None
     pending_task_ids: list[str] = field(default_factory=list)
@@ -273,8 +274,7 @@ def _cancel_pending_questions(session: OrchestratorSession, reason: str = "") ->
         session.pending_question = None
 
 
-def _build_mcp_server(novel_id: int, session_id: str = "") -> dict[str, Any]:
-    init_tool_context(SessionLocal, novel_id, session_id)
+def _build_mcp_server() -> dict[str, Any]:
     return create_sdk_mcp_server(
         name="inkmind",
         version="1.0.0",
@@ -559,10 +559,10 @@ def _build_claude_cli_env(agent_config: dict[str, str | None]) -> dict[str, str]
     return env
 
 
-def _build_agent_options(novel_id: int, session_id: str = "", user: User | None = None) -> ClaudeAgentOptions:
+def _build_agent_options(session_id: str, user: User | None = None) -> ClaudeAgentOptions:
     from claude_agent_sdk.types import HookMatcher
     from app.llm.providers import resolve_agent_llm_for_user
-    mcp_server = _build_mcp_server(novel_id, session_id)
+    mcp_server = _build_mcp_server()
 
     db = SessionLocal()
     try:
@@ -740,7 +740,7 @@ class ClaudeOrchestrator:
                 yield event
 
         try:
-            init_tool_context(SessionLocal, session.novel_id, session.session_id)
+            init_tool_context(SessionLocal, session.novel_id, session.session_id, lambda: session.target_word_count)
             if hasattr(self, "_db_session_factory"):
                 registration_db = self._db_session_factory()
                 try:
@@ -755,7 +755,7 @@ class ClaudeOrchestrator:
                     tool_name="agent_connect",
                     thought="连接 AI 总指挥",
                 )
-                options = _build_agent_options(session.novel_id, session.session_id, user=self._user)
+                options = _build_agent_options(session.session_id, user=self._user)
                 client = ClaudeSDKClient(options=options)
                 await asyncio.wait_for(
                     client.connect(),

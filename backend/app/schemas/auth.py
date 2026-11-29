@@ -2,6 +2,8 @@ from datetime import datetime
 
 from pydantic import BaseModel, EmailStr, Field, field_serializer
 
+from app.generation_limits import DEFAULT_WORD_COUNT, TargetWordCount
+
 
 def _mask_api_key(key: str | None) -> str | None:
     if not key:
@@ -32,6 +34,7 @@ class UserOut(BaseModel):
 
     agent_mode: str = "flexible"
     max_llm_iterations: int = 10
+    default_chapter_word_count: int = DEFAULT_WORD_COUNT
     max_tokens_per_task: int = 50000
     enable_auto_audit: bool = True
     preview_before_save: bool = True
@@ -60,6 +63,7 @@ class UserUpdate(BaseModel):
 
     agent_mode: str | None = None
     max_llm_iterations: int | None = None
+    default_chapter_word_count: TargetWordCount = DEFAULT_WORD_COUNT
     max_tokens_per_task: int | None = None
     enable_auto_audit: bool | None = None
     preview_before_save: bool | None = None

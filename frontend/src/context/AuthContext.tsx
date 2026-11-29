@@ -19,6 +19,7 @@ type AuthState = {
   updateAiSettings: (settings: {
     agent_mode?: string | null;
     max_llm_iterations?: number | null;
+    default_chapter_word_count?: number;
     max_tokens_per_task?: number | null;
     enable_auto_audit?: boolean | null;
     preview_before_save?: boolean | null;
@@ -104,6 +105,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     async (settings: {
       agent_mode?: string | null;
       max_llm_iterations?: number | null;
+      default_chapter_word_count?: number;
       max_tokens_per_task?: number | null;
       enable_auto_audit?: boolean | null;
       preview_before_save?: boolean | null;

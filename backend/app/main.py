@@ -60,6 +60,8 @@ def _migrate_sqlite() -> None:
                 conn.execute(text("ALTER TABLE users ADD COLUMN agent_mode VARCHAR(32) NOT NULL DEFAULT 'flexible'"))
             if "max_llm_iterations" not in cols_users:
                 conn.execute(text("ALTER TABLE users ADD COLUMN max_llm_iterations INTEGER NOT NULL DEFAULT 10"))
+            if "default_chapter_word_count" not in cols_users:
+                conn.execute(text("ALTER TABLE users ADD COLUMN default_chapter_word_count INTEGER NOT NULL DEFAULT 4000"))
             if "max_tokens_per_task" not in cols_users:
                 conn.execute(text("ALTER TABLE users ADD COLUMN max_tokens_per_task INTEGER NOT NULL DEFAULT 50000"))
             if "enable_auto_audit" not in cols_users:
