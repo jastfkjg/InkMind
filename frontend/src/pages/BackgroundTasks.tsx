@@ -1,4 +1,4 @@
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useEffect, useState, useCallback, useRef } from "react";
 import {
   Layout,
@@ -55,6 +55,9 @@ interface TaskWithProgress extends BackgroundTask {
 export default function BackgroundTasksPage() {
   const { t, isZh } = useI18n();
   const nav = useNavigate();
+  const [params] = useSearchParams();
+  const requestedTask = Number(params.get("task"));
+  const openedTask = useRef(0);
   const [retrying, setRetrying] = useState<number | null>(null);
   const { goBackSmart, lastValidPage } = useNavigation();
   const colors = useHeaderTheme();
@@ -66,6 +69,12 @@ export default function BackgroundTasksPage() {
   const [selectedTask, setSelectedTask] = useState<TaskWithProgress | null>(null);
   const [detailModalOpen, setDetailModalOpen] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (!requestedTask || openedTask.current === requestedTask) return;
+    const match = tasks.find(task => task.id === requestedTask);
+    if (match) { setSelectedTask(match); setDetailModalOpen(true); openedTask.current = requestedTask; }
+  }, [requestedTask, tasks]);
 
   const fmtTime = (iso: string | null) => {
     if (!iso) return "-";
@@ -156,7 +165,6 @@ export default function BackgroundTasksPage() {
 
       setTasks(tasksWithProgress);
       setSelectedTask((current) => current ? tasksWithProgress.find((task) => task.id === current.id) ?? current : null);
-      setSelectedTask((current) => current ? tasksWithProgress.find((task) => task.id === current.id) ?? current : null);
     } catch (e) {
       setErr(apiErrorMessage(e));
     } finally {
@@ -223,10 +231,10 @@ export default function BackgroundTasksPage() {
   const resultChapters = (task: TaskWithProgress) => task.task_items.filter((item) => item.status === "completed" && item.chapter_id);
   const resultLink = (task: TaskWithProgress) => {
     const chapter = resultChapters(task)[0];
-    return `/novels/${task.novel_id}/write${chapter ? `?chapter=${chapter.chapter_id}` : ""}`;
+    return `/novels/${task.novel_id}/write${chapter ? `?chapter=${chapter.chapter_id}${task.preview_only ? `&reviewTask=${task.id}` : ""}` : ""}`;
   };
   const taskActions = (task: TaskWithProgress) => <Space wrap size={4}>
-    {resultChapters(task).length > 0 && <Button type="link" size="small" onClick={() => nav(resultLink(task))}>{t("tasks_open_result")}</Button>}
+    {resultChapters(task).length > 0 && <Button type="link" size="small" onClick={() => nav(resultLink(task))}>{t(task.preview_only ? "task_review_here" : "tasks_open_result")}</Button>}
     {["failed", "cancelled"].includes(task.status) && <>
       {task.retryable ? <Button size="small" loading={retrying === task.id} disabled={retrying !== null && retrying !== task.id} onClick={() => void retry(task)}>{t("tasks_retry")}</Button>
         : <Tooltip title={t("tasks_legacy_retry")}><Button type="link" size="small" onClick={() => nav(resultLink(task))}>{t("tasks_return_work")}</Button></Tooltip>}
@@ -314,7 +322,7 @@ export default function BackgroundTasksPage() {
         const running = ["pending", "running"].includes(record.status);
         return <div className="task-row-actions">
           {canRetry && record.retryable ? <Button size="small" loading={retrying === record.id} disabled={retrying !== null && retrying !== record.id} onClick={() => void retry(record)}>{t("tasks_retry")}</Button>
-            : hasResult ? <Button size="small" onClick={() => nav(resultLink(record))}>{t("tasks_open_result")}</Button>
+            : hasResult ? <Button size="small" onClick={() => nav(resultLink(record))}>{t(record.preview_only ? "task_review_here" : "tasks_open_result")}</Button>
             : canRetry ? <Tooltip title={t("tasks_legacy_retry")}><Button size="small" onClick={() => nav(resultLink(record))}>{t("tasks_return_work")}</Button></Tooltip>
             : <Button size="small" onClick={() => openDetail(record)}>{t("tasks_action_view")}</Button>}
           <Dropdown trigger={["click"]} menu={{ items: [
@@ -556,7 +564,7 @@ export default function BackgroundTasksPage() {
                         </Space>
                       }
                     >
-                      {item.status === "completed" && item.chapter_id && <Link to={`/novels/${selectedTask.novel_id}/write?chapter=${item.chapter_id}`}>{t("tasks_open_result")}</Link>}
+                      {item.status === "completed" && item.chapter_id && <Link to={`/novels/${selectedTask.novel_id}/write?chapter=${item.chapter_id}${selectedTask.preview_only ? `&reviewTask=${selectedTask.id}` : ""}`}>{t(selectedTask.preview_only ? "task_review_here" : "tasks_open_result")}</Link>}
                       {item.generated_title && (
                         <div>
                           <Text type="secondary">{t("tasks_details_chapter_title_label")}</Text>

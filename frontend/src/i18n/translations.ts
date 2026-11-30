@@ -1,3 +1,4 @@
+import { writerFlow } from "./writerFlow";
 import { experienceTranslations } from "./experience";
 import { libraryOrganizeTranslations } from "./libraryOrganize";
 import { referenceFormsTranslations } from "./referenceForms";
@@ -43,6 +44,7 @@ export const translations: Record<Language, Record<string, string>> = {
     billing_status_closed: "已关闭",
     billing_status_refunding: "退款处理中",
     billing_status_refunded: "已退款",
+    ...writerFlow.zh,
     ...experienceTranslations.zh,
     ...libraryOrganizeTranslations.zh,
     ...referenceFormsTranslations.zh,
@@ -1483,6 +1485,7 @@ export const translations: Record<Language, Record<string, string>> = {
     billing_status_closed: "Closed",
     billing_status_refunding: "Refund pending",
     billing_status_refunded: "Refunded",
+    ...writerFlow.en,
     ...experienceTranslations.en,
     ...libraryOrganizeTranslations.en,
     ...referenceFormsTranslations.en,

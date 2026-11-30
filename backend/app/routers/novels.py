@@ -313,5 +313,10 @@ def delete_novel(
     db: Annotated[Session, Depends(get_db)],
 ) -> None:
     n = _get_owned_novel(db, user.id, novel_id)
+    # ORM cascades traverse visible chapters; also remove the work's recycled manuscripts.
+    for chapter in db.query(Chapter).execution_options(include_deleted_chapters=True).filter(
+        Chapter.novel_id == novel_id, Chapter.deleted_at.is_not(None),
+    ):
+        db.delete(chapter)
     db.delete(n)
     db.commit()

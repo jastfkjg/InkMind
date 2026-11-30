@@ -30,6 +30,18 @@ class ChapterOut(BaseModel):
         return _utc_dt(v).isoformat()
 
 
+class DeletedChapterOut(BaseModel):
+    id: int
+    title: str
+    deleted_at: datetime
+
+    model_config = {"from_attributes": True}
+
+    @field_serializer("deleted_at")
+    def serialize_deleted_at(self, v: datetime) -> str:
+        return _utc_dt(v).isoformat()
+
+
 class ChapterCreate(BaseModel):
     title: str = Field(default="", max_length=512)
     summary: str = ""
@@ -106,9 +118,18 @@ class ChapterBatchGenerateIn(BaseModel):
     )
 
 
+class ProofReference(BaseModel):
+    source: str
+    title: str
+    quote: str
+
+
 class ChapterEvaluateIssue(BaseModel):
     aspect: str = Field(..., description="问题点简述")
     detail: str = Field(..., description="为何不理想")
+    quote: str = ""
+    suggestion: str = ""
+    reference: ProofReference | None = None
 
 
 class ChapterEvaluateOut(BaseModel):

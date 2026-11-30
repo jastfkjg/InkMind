@@ -29,6 +29,7 @@ class TaskItemOut(BaseModel):
 class BackgroundTaskOut(BaseModel):
     novel_title: str = ""
     retryable: bool = False
+    preview_only: bool = False
     id: int
     user_id: int
     novel_id: int
@@ -52,6 +53,7 @@ class BackgroundTaskOut(BaseModel):
 
 
 class CreateSingleTaskIn(BaseModel):
+    preview_only: bool = False
     novel_id: int
     chapter_id: int | None = None
     title: str | None = None

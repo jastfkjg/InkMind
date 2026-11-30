@@ -645,8 +645,8 @@ async def delete_chapter(args: dict[str, Any]) -> dict[str, Any]:
         return {"content": [{"type": "text", "text": json.dumps({"success": False, "error": "章节不属于当前作品"}, ensure_ascii=False)}]}
 
     title = chapter.title
-    db.delete(chapter)
-    db.commit()
+    from app.services.chapter_trash import move_to_trash
+    move_to_trash(db, chapter)
     db.close()
     _invalidate_context_pack_cache()
 

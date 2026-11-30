@@ -28,7 +28,7 @@ export async function getDesktopSession() {
 
 /** AI 评估结果（与后端 ChapterEvaluateOut 一致） */
 export type ChapterEvaluateResult = {
-  issues: { aspect: string; detail: string }[];
+  issues: { aspect: string; detail: string; quote?: string; suggestion?: string; reference?: { title: string; source: string; quote: string } | null }[];
   de_ai_score: number;
 };
 
@@ -300,9 +300,19 @@ export async function createChapter(novelId: number, payload: Partial<Chapter>) 
   return data;
 }
 
-export async function updateChapter(novelId: number, chapterId: number, payload: Partial<Chapter>) {
+export async function updateChapter(novelId: number, chapterId: number, payload: Partial<Chapter> & { skip_version?: boolean }) {
   const { data } = await api.patch<Chapter>(`/novels/${novelId}/chapters/${chapterId}`, payload);
   return data;
+}
+
+export type DeletedChapter = Pick<Chapter, "id" | "title"> & { deleted_at: string };
+
+export async function fetchDeletedChapters(novelId: number) {
+  return (await api.get<DeletedChapter[]>(`/novels/${novelId}/chapters/trash`)).data;
+}
+
+export async function restoreChapter(novelId: number, chapterId: number) {
+  return (await api.post<Chapter>(`/novels/${novelId}/chapters/${chapterId}/restore`)).data;
 }
 
 export async function deleteChapter(novelId: number, chapterId: number) {
@@ -714,6 +724,7 @@ export async function createSingleBackgroundTask(payload: CreateSingleTaskReques
     summary: payload.summary,
     fixed_title: payload.fixed_title?.trim() || null,
     task_type: payload.task_type || "single_chapter",
+    ...(payload.preview_only ? { preview_only: true } : {}),
     word_count: payload.word_count,
   });
   return data;

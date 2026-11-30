@@ -187,6 +187,7 @@ export type TaskItem = {
 };
 
 export type BackgroundTask = {
+  preview_only?: boolean;
   novel_title: string;
   retryable: boolean;
   id: number;
@@ -223,6 +224,7 @@ export type TaskProgress = {
 };
 
 export type CreateSingleTaskRequest = {
+  preview_only?: boolean;
   novel_id: number;
   chapter_id?: number | null;
   title?: string | null;

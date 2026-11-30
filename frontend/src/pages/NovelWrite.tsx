@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { useParams, useNavigate, useBlocker, useOutletContext, useSearchParams } from "react-router-dom";
 import { Dropdown, Modal } from "antd";
 import {
+  MenuOutlined,
   ReadOutlined,
   MoreOutlined,
   CheckCircleOutlined,
@@ -19,7 +20,7 @@ import {
   createBatchBackgroundTask,
   deleteChapter,
   chapterSelectionAi,
-  createMemo,
+  createMemo, fetchBackgroundTask, restoreChapter, type ChapterEvaluateResult,
   evaluateChapter,
   fetchChapterVersions,
   fetchChapters,
@@ -37,7 +38,7 @@ import { useAuth } from "@/context/AuthContext";
 import { useNavigation } from "@/context/NavigationContext";
 import { useTheme } from "@/context/ThemeContext";
 import { useI18n } from "@/i18n";
-import type { Chapter, ChapterVersion, ChapterVersionDiff, LlmProvidersResponse, Novel } from "@/types";
+import type { BackgroundTask, Chapter, ChapterVersion, ChapterVersionDiff, LlmProvidersResponse, Novel } from "@/types";
 import { normalizeBodyParagraphIndent } from "@/utils/bodyParagraphIndent";
 import { getCaretViewportPoint } from "@/utils/textareaCaretViewport";
 import TargetWordCount from "@/components/write/TargetWordCount";
@@ -47,12 +48,16 @@ import WritingSaveStatus, { type SaveStatus } from "@/components/write/WritingSa
 import { useWritingLayout } from "@/components/write/useWritingLayout";
 import WritingLayoutControls, { WritingPaneResizeHandle } from "@/components/write/WritingLayoutControls";
 import "@/styles/writing-layout.css";
+import BookSearch from "@/components/write/BookSearch";
+import ChapterTrash from "@/components/write/ChapterTrash";
+import TaskReceipt from "@/components/write/TaskReceipt";
+import "@/styles/writer-flow.css";
 import ChapterSidebar from "@/components/write/ChapterSidebar";
 import AiOperationPanel from "@/components/write/AiOperationPanel";
 import { useAiOperation } from "@/components/write/useAiOperation";
 import ReviewDocument, { type ReviewView } from "@/components/write/ReviewDocument";
 import { useReadingAnchor } from "@/components/write/useReadingAnchor";
-import { reviewSegments } from "@/utils/previewReview";
+import { reviewedContent, reviewSegments } from "@/utils/previewReview";
 import GenerationReview from "@/components/write/GenerationReview";
 import ReferencePanel from "@/components/write/ReferencePanel";
 import { llmSelection } from "@/utils/llmSelection";
@@ -61,6 +66,19 @@ import { isDesktopApp } from "@/api/client";
 import SelectionFloatMenu from "@/components/write/SelectionFloatMenu";
 import type { AiTool, SelectionAiMode, GenerateTab } from "@/components/write/types";
 import { draftKey, readDraft, readPosition, sameSnapshot, sessionKey, singleFlight, type WritingDraft, type WritingPosition } from "@/utils/writeSession";
+
+function scrollToPassage(textarea: HTMLTextAreaElement, start: number) {
+  const offset = getCaretViewportPoint(textarea, start).top - textarea.getBoundingClientRect().top;
+  textarea.scrollTop += offset - textarea.clientHeight / 3;
+}
+
+function sameEditorBody(stored: string, displayed: string) {
+  return stored === displayed || normalizeBodyParagraphIndent(stored) === displayed;
+}
+
+function matchesSavedChapter(saved: Chapter, editor: { title: string; summary: string; content: string }) {
+  return saved.title === editor.title && saved.summary === editor.summary && sameEditorBody(saved.content, editor.content);
+}
 
 function parseBatchChapterCountInput(value: string): number | null {
   const trimmed = value.trim();
@@ -81,7 +99,7 @@ export default function NovelWrite() {
   const { novelId } = useParams();
   const id = Number(novelId);
   const { novel } = useOutletContext<{ novel: Novel | null }>();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const requestedChapterId = Number(searchParams.get("chapter")) || null;
   const nav = useNavigate();
   const { user } = useAuth();
@@ -93,7 +111,20 @@ export default function NovelWrite() {
   const { lineHeightId, lineWidthId, focusMode, setFocusMode, bodyFontSizePx, typewriterMode } = editorSettings;
 
   const [chapters, setChapters] = useState<Chapter[]>([]);
-  const [activeId, setActiveId] = useState<number | null>(null);
+  const [activeId, storeActiveId] = useState<number | null>(null);
+  const requestedRef = useRef(requestedChapterId);
+  requestedRef.current = requestedChapterId;
+  const setActiveId = useCallback((chapterId: number | null) => {
+    storeActiveId(chapterId);
+    if (requestedRef.current === chapterId) return;
+    requestedRef.current = chapterId;
+    setSearchParams((current) => {
+      const next = new URLSearchParams(current);
+      if (chapterId === null) next.delete("chapter");
+      else next.set("chapter", String(chapterId));
+      return next;
+    }, { replace: true, preventScrollReset: true });
+  }, [setSearchParams]);
   const [title, setTitle] = useState("");
   const [summary, setSummary] = useState("");
   const [content, setContent] = useState("");
@@ -125,10 +156,7 @@ export default function NovelWrite() {
   const [namingResult, setNamingResult] = useState<string[]>([]);
   const [namingSelectedIndex, setNamingSelectedIndex] = useState<number | null>(null);
   const [evaluateBusy, setEvaluateBusy] = useState(false);
-  const [evaluateResult, setEvaluateResult] = useState<{
-    issues: { aspect: string; detail: string }[];
-    de_ai_score: number;
-  } | null>(null);
+  const [evaluateResult, setEvaluateResult] = useState<ChapterEvaluateResult | null>(null);
   const [evaluatePanelPos, setEvaluatePanelPos] = useState<{ left: number; top: number } | null>(null);
   const [evaluatePanelDragging, setEvaluatePanelDragging] = useState(false);
   const evaluatePanelDragRef = useRef<{
@@ -162,6 +190,8 @@ export default function NovelWrite() {
     end: number;
     text: string;
     streaming: string;
+    original?: string;
+    proof?: boolean;
   } | null>(null);
   const [selectionMenuPos, setSelectionMenuPos] = useState<{ top: number; left: number } | null>(null);
   const [selectionPanelPos, setSelectionPanelPos] = useState<{ left: number; top: number } | null>(null);
@@ -184,6 +214,13 @@ export default function NovelWrite() {
   const [recoveryDraft, setRecoveryDraft] = useState<WritingDraft | null>(null);
   const restorePositionRef = useRef<WritingPosition | null>(null);
   const prePreviewPositionRef = useRef<WritingPosition | null>(null);
+  const [bookDialog, setBookDialog] = useState<"search" | "trash" | null>(null);
+  const [searchOrigin, setSearchOrigin] = useState<WritingPosition | null>(null);
+  const pendingJump = useRef<(WritingPosition & { locate: boolean }) | null>(null);
+  const [lastDeleted, setLastDeleted] = useState<number | null>(null);
+  const [receipts, setReceipts] = useState<BackgroundTask[]>([]);
+  const [candidate, setCandidate] = useState<BackgroundTask | null>(null);
+  const [typing, setTyping] = useState(false);
   const [referenceOpen, setReferenceOpen] = useState(false);
   const [providerMeta, setProviderMeta] = useState<LlmProvidersResponse | null>(null);
   const [assistantOpen, setAssistantOpen] = useState(false);
@@ -459,8 +496,8 @@ export default function NovelWrite() {
     if (activeId === null) return false;
     const snap = chapters.find((c) => c.id === activeId);
     if (!snap) return false;
-    return snap.title !== title || snap.summary !== summary || snap.content !== content;
-  }, [activeId, chapters, title, summary, content]);
+    return editorChapterId === activeId && !matchesSavedChapter(snap, { title, summary, content });
+  }, [activeId, editorChapterId, chapters, title, summary, content]);
 
   useEffect(() => {
     const handleBeforeUnload = (e: BeforeUnloadEvent) => {
@@ -541,8 +578,10 @@ export default function NovelWrite() {
 
     setLoading(true);
     setErr("");
+    setBookDialog(null); setSearchOrigin(null); pendingJump.current = null;
+    setLastDeleted(null); setReceipts([]); setCandidate(null); setTyping(false);
     setChapters([]);
-    setActiveId(null);
+    storeActiveId(null);
     setEditorChapterId(null);
     setTitle("");
     setSummary("");
@@ -557,7 +596,7 @@ export default function NovelWrite() {
         setProviderMeta(meta);
         if (list.length > 0) {
           const previous = user ? readPosition(localStorage, sessionKey(user.id, id)) : null;
-          setActiveId(list.find((chapter) => chapter.id === requestedChapterId)?.id ?? list.find((chapter) => chapter.id === previous?.chapterId)?.id ?? list[0].id);
+          setActiveId(list.find((chapter) => chapter.id === requestedRef.current)?.id ?? list.find((chapter) => chapter.id === previous?.chapterId)?.id ?? list[0].id);
         } else {
           setActiveId(null);
         }
@@ -575,7 +614,13 @@ export default function NovelWrite() {
     return () => {
       cancelled = true;
     };
-  }, [id, user?.id, requestedChapterId]);
+  }, [id, user?.id]);
+
+  useEffect(() => {
+    if (requestedChapterId && chaptersRef.current.some(ch => ch.id === requestedChapterId)) {
+      storeActiveId(requestedChapterId);
+    }
+  }, [requestedChapterId]);
 
   useEffect(() => {
     const handler = async (e: Event) => {
@@ -694,19 +739,23 @@ export default function NovelWrite() {
     if (user) {
       const key = draftKey(user.id, id, activeId);
       const draft = readDraft(localStorage, key);
-      setRecoveryDraft(draft && !sameSnapshot(draft, ch) ? draft : null);
-      restorePositionRef.current = readPosition(localStorage, sessionKey(user.id, id));
+      setRecoveryDraft(draft && !matchesSavedChapter(ch, draft) ? draft : null);
+      const keyPosition = sessionKey(user.id, id);
+      restorePositionRef.current = readPosition(localStorage, keyPosition + ":" + activeId) ?? readPosition(localStorage, keyPosition);
     }
   }, [activeId, chapters]);
 
   useLayoutEffect(() => {
     if (editorChapterId !== activeId || loading || isPreviewMode) return;
-    const previous = restorePositionRef.current;
+    const jump = pendingJump.current?.chapterId === activeId ? pendingJump.current : null;
+    const previous = jump ?? restorePositionRef.current;
     const textarea = bodyTextareaRef.current;
     if (!textarea) return;
     if (previous?.chapterId === activeId) {
       textarea.setSelectionRange(Math.min(previous.start, textarea.value.length), Math.min(previous.end, textarea.value.length));
       textarea.scrollTop = previous.scrollTop;
+      if (jump?.locate) scrollToPassage(textarea, previous.start);
+      if (jump) pendingJump.current = null;
     } else {
       textarea.setSelectionRange(0, 0);
       textarea.scrollTop = 0;
@@ -718,9 +767,12 @@ export default function NovelWrite() {
     const textarea = bodyTextareaRef.current;
     if (!user || !textarea || !activeId || editorChapterId !== activeId) return;
     try {
-      localStorage.setItem(sessionKey(user.id, id), JSON.stringify({
+      const position = JSON.stringify({
         chapterId: activeId, start: textarea.selectionStart, end: textarea.selectionEnd, scrollTop: textarea.scrollTop,
-      }));
+      });
+      const key = sessionKey(user.id, id);
+      localStorage.setItem(key, position);
+      localStorage.setItem(key + ":" + activeId, position);
     } catch { /* Writing remains available when browser storage is full/disabled. */ }
   }, [user?.id, id, activeId, editorChapterId]);
 
@@ -868,7 +920,7 @@ export default function NovelWrite() {
     setRightTool(null);
     window.dispatchEvent(new Event("inkmind:assistant-minimize"));
     setSelectionPanelPos(getSelectionResultAnchor(r));
-    setSelectionPanel({ mode, start: r.start, end: r.end, text: "", streaming: "" });
+    setSelectionPanel({ mode, start: r.start, end: r.end, original: sel, text: "", streaming: "" });
     setBusy(true);
     const request = ai.begin("selection", t("write_selection_" + mode + "_title"), t("ai_stream_context"));
     try {
@@ -913,6 +965,9 @@ export default function NovelWrite() {
   function applySelectionReplace() {
     if (!canMutateChapter()) return;
     if (!selectionPanel || !selectionPanel.text.trim()) return;
+    if (selectionPanel.original !== undefined && content.slice(selectionPanel.start, selectionPanel.end) !== selectionPanel.original) {
+      setErr(t("proof_unavailable")); return;
+    }
     const { start, end, text } = selectionPanel;
     setContent((c) => {
       const insertion = selectionPanel.mode === "append"
@@ -1064,11 +1119,16 @@ export default function NovelWrite() {
       while (activeIdRef.current === aid && novelIdRef.current === id && !saveBlockedRef.current && !bodyStreamingRef.current) {
         const snapshot = { ...editorSnapshotRef.current };
         const before = chaptersRef.current.find((chapter) => chapter.id === aid);
-        if (!before || sameSnapshot(before, snapshot)) break;
+        if (!before || matchesSavedChapter(before, snapshot)) break;
         setSaveStatus("saving");
         const skipVersion = !createVersionRef.current;
         createVersionRef.current = false;
-        const chapter = await updateChapter(id, aid, { ...snapshot, skip_version: skipVersion } as Parameters<typeof updateChapter>[2]);
+        const chapter = await updateChapter(id, aid, {
+          ...(before.title !== snapshot.title && { title: snapshot.title }),
+          ...(before.summary !== snapshot.summary && { summary: snapshot.summary }),
+          ...(!sameEditorBody(before.content, snapshot.content) && { content: snapshot.content }),
+          skip_version: skipVersion,
+        });
         if (novelIdRef.current !== id) return;
         // Update the baseline immediately, before React renders the response.
         chaptersRef.current = chaptersRef.current.map((item) => item.id === aid ? chapter : item);
@@ -1094,17 +1154,38 @@ export default function NovelWrite() {
     await drainSave();
   }, [drainSave]);
 
+  const onCancelPreview = useCallback(() => {
+    ai.dismiss();
+    setRightTool(null);
+    setErr("");
+    restorePositionRef.current = prePreviewPositionRef.current;
+    const { title: savedTitle, summary: savedSummary, content: savedContent } = preGenerateSnapshotRef.current;
+    setPreviewResult(null);
+    setEvaluateResult(null);
+    setIsPreviewMode(false);
+    setTitle(savedTitle);
+    setSummary(savedSummary);
+    setContent(savedContent);
+  }, [ai]);
+
   const onConfirmPreview = useCallback(async (): Promise<boolean> => {
     if (!previewResult || !activeId) return false;
+    const selected = {
+      title: reviewTitle ? previewResult.title : title,
+      summary: reviewSummary ? previewResult.summary : summary,
+      content: reviewedDraft,
+    };
+    if (sameSnapshot(selected, preGenerateSnapshotRef.current)) {
+      onCancelPreview();
+      return true;
+    }
     const nid = id;
     setPreviewLoading(true);
     setErr("");
     try {
       const ch = await confirmChapterGeneration(nid, {
         chapter_id: activeId,
-        title: reviewTitle ? previewResult.title : title,
-        content: reviewedDraft,
-        summary: reviewSummary ? previewResult.summary : summary,
+        ...selected,
       });
       if (novelIdRef.current !== nid) return false;
       const full = await loadChapters();
@@ -1127,20 +1208,7 @@ export default function NovelWrite() {
     } finally {
       setPreviewLoading(false);
     }
-  }, [activeId, ai, id, loadChapters, previewResult, reviewTitle, reviewSummary, reviewedDraft, summary, title]);
-
-  const onCancelPreview = useCallback(() => {
-    ai.dismiss();
-    setErr("");
-    restorePositionRef.current = prePreviewPositionRef.current;
-    const { title: savedTitle, summary: savedSummary, content: savedContent } = preGenerateSnapshotRef.current;
-    setPreviewResult(null);
-    setEvaluateResult(null);
-    setIsPreviewMode(false);
-    setTitle(savedTitle);
-    setSummary(savedSummary);
-    setContent(savedContent);
-  }, [ai]);
+  }, [activeId, ai, id, loadChapters, onCancelPreview, previewResult, reviewTitle, reviewSummary, reviewedDraft, summary, title]);
 
   const finishPreviewLeave = useCallback((canLeave: boolean) => {
     setPreviewLeaveOpen(false);
@@ -1195,7 +1263,8 @@ export default function NovelWrite() {
   useEffect(() => registerLeaveGuard(beforeLeave), [registerLeaveGuard, beforeLeave]);
 
   const blocker = useBlocker(({ currentLocation, nextLocation }) =>
-    (currentLocation.pathname !== nextLocation.pathname || currentLocation.search !== nextLocation.search) &&
+    (currentLocation.pathname !== nextLocation.pathname ||
+      (currentLocation.search !== nextLocation.search && Number(new URLSearchParams(nextLocation.search).get("chapter")) !== (requestedRef.current ?? 0))) &&
     (hasUnsavedChanges || isPreviewMode || saveStatus === "saving" || busy || previewLoading || versionActionLoading || Boolean(recoveryDraft))
   );
   const navigationPendingRef = useRef(false);
@@ -1216,6 +1285,126 @@ export default function NovelWrite() {
     clearVersionState();
     closeOverlay();
   }, [beforeLeave, closeOverlay]);
+
+  function currentPosition(): WritingPosition | null {
+    const node = bodyTextareaRef.current;
+    return node && activeId ? { chapterId: activeId, start: node.selectionStart, end: node.selectionEnd, scrollTop: node.scrollTop } : null;
+  }
+
+  async function jumpTo(position: WritingPosition, locate: boolean) {
+    setBookDialog(null);
+    if (!chaptersRef.current.some(ch => ch.id === position.chapterId)) { setSearchOrigin(null); return false; }
+    if (!(await beforeLeave())) return false;
+    closeOverlay(); setTyping(false);
+    if (position.chapterId !== activeId) {
+      pendingJump.current = { ...position, locate };
+      setActiveId(position.chapterId);
+      clearVersionState();
+    } else {
+      const node = bodyTextareaRef.current;
+      if (node) {
+        node.setSelectionRange(position.start, position.end);
+        node.scrollTop = position.scrollTop;
+        if (locate) scrollToPassage(node, position.start);
+      }
+    }
+    return true;
+  }
+
+  async function searchJump(chapterId: number, start: number, end: number) {
+    const origin = searchOrigin ?? currentPosition();
+    if (await jumpTo({ chapterId, start, end, scrollTop: 0 }, true)) setSearchOrigin(origin);
+  }
+
+  async function bringBackChapter(chapterId: number) {
+    const restored = await restoreChapter(id, chapterId);
+    if (novelIdRef.current !== id) return;
+    await loadChapters();
+    setLastDeleted(current => current === chapterId ? null : current);
+    if (activeIdRef.current === null) setActiveId(restored.id);
+  }
+
+  function changeReviewSelection(rejected: Set<number>, next = reviewedContent(reviewParts, rejected)) {
+    setReviewRejected(rejected); setReviewedDraft(next); ai.replaceText(next);
+  }
+
+  const chosenCount = reviewParts.filter((part, i) => part.changed && !reviewRejected.has(i)).length
+    + Number(Boolean(previewResult && reviewTitle && previewResult.title !== preGenerateSnapshotRef.current.title))
+    + Number(Boolean(previewResult && reviewSummary && previewResult.summary !== preGenerateSnapshotRef.current.summary));
+
+  function inspectIssue(issue: ChapterEvaluateResult["issues"][number], preview: boolean) {
+    if (!issue.quote) return;
+    const start = content.indexOf(issue.quote);
+    if (start < 0 || content.indexOf(issue.quote, start + 1) >= 0) { setErr(t("proof_unavailable")); return; }
+    const range = { start, end: start + issue.quote.length };
+    const node = bodyTextareaRef.current;
+    if (!node) return;
+    if (!preview) node.focus({ preventScroll: true });
+    node.setSelectionRange(range.start, range.end);
+    scrollToPassage(node, start);
+    setSelectionRange(range);
+    if (preview && issue.suggestion) {
+      const anchor = getSelectionResultAnchor(range);
+      setSelectionMenuPos(anchor); setSelectionPanelPos(anchor);
+      setSelectionPanel({ mode: "polish", proof: true, ...range, original: issue.quote, text: issue.suggestion, streaming: "" });
+      setRightTool(null); setTyping(false);
+    }
+  }
+
+  async function openTaskResult(task: BackgroundTask) {
+    const result = task.task_items.find(item => item.status === "completed" && item.chapter_id);
+    if (!result?.chapter_id || !(await beforeLeave())) return;
+    const list = await fetchChapters(id);
+    if (novelIdRef.current !== id) return;
+    if (!list.some(ch => ch.id === result.chapter_id)) { setErr(t("task_review_unavailable")); return; }
+    setChapters(list);
+    setActiveId(result.chapter_id);
+    if (task.preview_only) setCandidate(task);
+  }
+
+  const reviewTaskId = Number(searchParams.get("reviewTask"));
+  useEffect(() => {
+    if (!reviewTaskId || loading || !editorChapterId) return;
+    let live = true;
+    fetchBackgroundTask(reviewTaskId).then(task => {
+      if (!live) return;
+      if (task.novel_id === id && task.preview_only && task.task_items.some(item => item.chapter_id === editorChapterId && item.status === "completed")) setCandidate(task);
+      else setErr(t("task_review_unavailable"));
+    }).catch(e => { if (live) setErr(apiErrorMessage(e)); });
+    return () => { live = false; };
+  }, [reviewTaskId, loading, editorChapterId, id]);
+
+  useEffect(() => {
+    if (!candidate || activeId !== editorChapterId || recoveryDraft || busy || isPreviewMode) return;
+    const item = candidate.task_items.find(row => row.chapter_id === editorChapterId && row.status === "completed");
+    if (!item?.generated_content) return;
+    preGenerateSnapshotRef.current = { ...editorSnapshotRef.current };
+    prePreviewPositionRef.current = currentPosition();
+    const draft = normalizeBodyParagraphIndent(item.generated_content);
+    setPreviewResult({ title: item.generated_title || title, summary: item.summary ?? summary, content: draft, needs_revision: false });
+    setReviewedDraft(draft); setReviewRejected(new Set()); setReviewTitle(true); setReviewSummary(true);
+    setActiveReviewChange(-1); setReviewView("diff"); setIsPreviewMode(true); setCandidate(null); setTyping(false);
+    setRightTool(narrow ? null : "generate");
+    if (reviewTaskId) setSearchParams(params => { const next = new URLSearchParams(params); next.delete("reviewTask"); return next; }, { replace: true });
+  }, [candidate, activeId, editorChapterId, recoveryDraft, busy, isPreviewMode]);
+
+  useEffect(() => {
+    const handle = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === "f" && !isPreviewMode && !busy) {
+        e.preventDefault(); setBookDialog("search");
+      }
+    };
+    window.addEventListener("keydown", handle);
+    return () => window.removeEventListener("keydown", handle);
+  }, [isPreviewMode, busy]);
+
+  useEffect(() => {
+    if (!typing) return;
+    const viewport = window.visualViewport;
+    const update = () => document.documentElement.style.setProperty("--typing-height", (viewport?.height ?? window.innerHeight) + "px");
+    update(); viewport?.addEventListener("resize", update);
+    return () => { viewport?.removeEventListener("resize", update); document.documentElement.style.removeProperty("--typing-height"); };
+  }, [typing]);
 
   const activeIndex = chapters.findIndex((c) => c.id === activeId);
   const hasPrevChapter = activeIndex > 0;
@@ -1240,7 +1429,10 @@ export default function NovelWrite() {
     if (isPreviewMode || busy || previewLoading || versionActionLoading || recoveryDraft) return;
     const snap = chapters.find((c) => c.id === activeId);
     if (!snap) return;
-    if (snap.title === title && snap.summary === summary && snap.content === content) {
+    if (matchesSavedChapter(snap, { title, summary, content })) {
+      if (user) {
+        try { localStorage.removeItem(draftKey(user.id, id, activeId)); } catch { /* optional storage */ }
+      }
       setSaveStatus("saved");
       return;
     }
@@ -1320,12 +1512,16 @@ export default function NovelWrite() {
 
   const onDeleteChapterById = useCallback(async (cid: number) => {
     const nid = id;
-    if (!(await confirmAction(t("write_confirm_delete_chapter")))) return;
+    const index = chaptersRef.current.findIndex(ch => ch.id === cid);
+    const chapter = chaptersRef.current[index];
+    if (!chapter || !(await confirmAction(t("trash_confirm").replace("{number}", String(index + 1))
+      .replace("{title}", chapter.title || t("write_untitled_chapter")).replace("{count}", String(Array.from(chapter.content.replace(/\s/g, "")).length))))) return;
     setErr("");
     try {
       if (!(await beforeLeave())) return;
       if (novelIdRef.current !== nid) return;
       await deleteChapter(nid, cid);
+      if (novelIdRef.current === nid) setLastDeleted(cid);
       if (user) {
         try { localStorage.removeItem(draftKey(user.id, nid, cid)); } catch { /* ignore */ }
       }
@@ -1336,7 +1532,7 @@ export default function NovelWrite() {
       lastLoadedChapterIdRef.current = null;
       if (cid === activeIdRef.current) {
         if (full.length > 0) {
-          setActiveId(full[0].id);
+          setActiveId(full[Math.min(index, full.length - 1)].id);
         } else {
           setActiveId(null);
           setTitle("");
@@ -1550,7 +1746,8 @@ export default function NovelWrite() {
     setErr("");
     try {
       await flushSave();
-      await createSingleBackgroundTask({
+      const task = await createSingleBackgroundTask({
+        preview_only: true,
         novel_id: nid,
         chapter_id: activeId,
         title: singleGenerateLockTitle ? singleGenerateTitle.trim() || null : null,
@@ -1560,8 +1757,9 @@ export default function NovelWrite() {
         word_count: targetWordCount,
       });
       
-      setBusy(false);
-      nav("/tasks");
+      if (novelIdRef.current !== nid) return;
+      setReceipts(current => [...current, task]); setRightTool(null);
+      bodyTextareaRef.current?.focus({ preventScroll: true });
     } catch (e) {
       setErr(apiErrorMessage(e));
     } finally {
@@ -1593,7 +1791,7 @@ export default function NovelWrite() {
       await flushSave();
       if (novelIdRef.current !== nid) return;
       
-      await createBatchBackgroundTask({
+      const task = await createBatchBackgroundTask({
         novel_id: nid,
         after_chapter_id: activeId,
         total_summary: total,
@@ -1601,8 +1799,9 @@ export default function NovelWrite() {
         word_count: targetWordCount,
       });
       
-      setBusy(false);
-      nav("/tasks");
+      if (novelIdRef.current !== nid) return;
+      setReceipts(current => [...current, task]); setRightTool(null);
+      bodyTextareaRef.current?.focus({ preventScroll: true });
     } catch (e) {
       if (novelIdRef.current === nid) {
         setErr(apiErrorMessage(e));
@@ -1751,16 +1950,39 @@ export default function NovelWrite() {
         versions: t("write_version_versions"),
       } satisfies Record<AiTool, string>)[rightTool]
     : "";
-  const selectionPanelPosition = selectionPanel && selectionMenuPos
-    ? (selectionPanelPos ?? { left: selectionMenuPos.left, top: selectionMenuPos.top + 8 })
-    : null;
+  const selectionPanelPosition = selectionPanel ? (selectionPanelPos ?? selectionMenuPos) : null;
   const evaluatePanelPosition = evaluateResult
     ? (evaluatePanelPos ?? getEvaluatePanelDefaultPos())
     : null;
 
+  const mobileActions = [
+    { key: "generate", label: t("write_ai_quick_generate"), disabled: !hasLlm || busy, onClick: () => setRightTool("generate") },
+    { key: "rewrite", label: t("write_ai_quick_rewrite"), disabled: !hasLlm || busy || !hasBody, onClick: () => setRightTool("rewrite") },
+    { key: "append", label: t("write_ai_quick_continue"), disabled: !hasLlm || busy, onClick: () => setRightTool("append") },
+    { key: "check", label: t("write_ai_quick_check"), disabled: !hasLlm || busy || !hasBody, onClick: () => void onRunEvaluate() },
+    { key: "naming", label: t("write_ai_naming"), disabled: !hasLlm || busy, onClick: () => setRightTool("naming") },
+    { key: "search", label: t("book_search"), onClick: () => setBookDialog("search") },
+    { key: "references", label: t("reference_title"), onClick: () => setReferenceOpen(true) },
+  ];
+  const mobileTools = <Dropdown trigger={["click"]} menu={{ items: mobileActions, onClick: () => setTyping(false) }}>
+    <button type="button" className="btn btn-ghost mobile-tools-trigger">{t("write_tools")}</button>
+  </Dropdown>;
+
   return (
-    <div className={`write-shell write-layout write-theme--${theme}${focusMode ? " write-focus-mode" : ""}${layout.overlay ? " write-layout--sidebar-overlay" : ""}${layout.resizing ? " write-layout--resizing" : ""}`} style={layout.style}>
+    <div className={`write-shell write-layout write-theme--${theme}${typing && narrow && !focusMode ? " is-typing" : ""}${isPreviewMode ? " is-reviewing" : ""}${focusMode ? " write-focus-mode" : ""}${layout.overlay ? " write-layout--sidebar-overlay" : ""}${layout.resizing ? " write-layout--resizing" : ""}`} style={layout.style}>
       {modalContextHolder}
+      {bookDialog === "search" && <BookSearch novelId={id} chapters={chapters} activeChapter={{ id: editorChapterId, title, content }} onClose={() => setBookDialog(null)} onJump={(cid, start, end) => void searchJump(cid, start, end)} />}
+      {bookDialog === "trash" && <ChapterTrash novelId={id} onClose={() => setBookDialog(null)} onRestore={bringBackChapter} />}
+      {lastDeleted !== null && <div className="writer-notice" role="status">{t("trash_done")} <button onClick={() => void bringBackChapter(lastDeleted).catch(e => setErr(apiErrorMessage(e)))}>{t("trash_undo")}</button>
+        <button aria-label={t("write_close")} onClick={() => setLastDeleted(null)}>×</button></div>}
+      {searchOrigin && <div className="writer-notice"><button onClick={() => void jumpTo(searchOrigin, false).then(ok => { if (ok) setSearchOrigin(null); })}>{t("book_back")}</button></div>}
+      {receipts.map(task => <TaskReceipt key={task.id} initial={task} onOpen={result => void openTaskResult(result).catch(e => setErr(apiErrorMessage(e)))} onDismiss={() => setReceipts(rows => rows.filter(row => row.id !== task.id))} />)}
+      {typing && narrow && !focusMode && <div className="mobile-writing-bar">
+        <button className="btn btn-ghost" aria-label={t("write_chapters")} onClick={() => { setTyping(false); layout.toggleSidebar(); }}><MenuOutlined /></button>
+        <strong>{title || t("write_untitled_chapter")}</strong>
+        {mobileTools}
+        <button className="btn btn-ghost" onClick={() => { setTyping(false); bodyTextareaRef.current?.blur(); }}>{t("write_resume_reading")}</button>
+      </div>}
       <Modal
         open={previewLeaveOpen}
         title={t("write_preview_leave_title")}
@@ -1870,6 +2092,7 @@ export default function NovelWrite() {
           </div>
         ) : null}
         {!focusMode && <div className="write-workspace-toolbar__actions">
+          {activeId && mobileTools}
           <button className={`btn btn-ghost${referenceOpen ? " is-active" : ""}`} aria-label={t("reference_title")} aria-expanded={referenceOpen} onClick={() => {
             setReferenceOpen((v) => !v); setRightTool(null); window.dispatchEvent(new Event("inkmind:assistant-minimize"));
           }}><ReadOutlined />{t("reference_title")}</button>
@@ -1886,6 +2109,7 @@ export default function NovelWrite() {
           activeId={activeId}
           sidebarOpen={sidebarOpen}
           onSelectChapter={selectChapter}
+          onSearch={() => { closeOverlay(); setBookDialog("search"); }} onTrash={() => { closeOverlay(); setBookDialog("trash"); }}
           onAddChapter={onAddChapter}
           onDeleteChapter={onDeleteChapterById}
           disabled={busy || isPreviewMode || previewLoading || versionActionLoading || Boolean(recoveryDraft)}
@@ -1965,12 +2189,17 @@ export default function NovelWrite() {
                     <p className="write-ai-unavailable">{t("write_ai_unavailable")} <button type="button" className="write-retry-save" onClick={() => nav("/settings")}>{t("nav_ai_settings")}</button></p>
                   )}
                 </div>
-                {ai.operation && !isPreviewMode && !(ai.operation.kind === "selection" && selectionPanel && !focusMode) && <AiOperationPanel operation={ai.operation} onCancel={ai.cancel} onDismiss={ai.dismiss}
-                  report={ai.operation.kind === "evaluate" ? evaluateResult : null} />}
+                {ai.operation && !isPreviewMode && !(ai.operation.kind === "selection" && selectionPanel && !focusMode) && <AiOperationPanel operation={ai.operation} onCancel={ai.cancel} onDismiss={() => { ai.dismiss(); if (ai.operation?.kind === "evaluate") setEvaluateResult(null); }}
+                  onProof={inspectIssue} report={ai.operation.kind === "evaluate" ? evaluateResult : null} />}
                 {isPreviewMode && previewResult ? <ReviewDocument
                   original={preGenerateSnapshotRef.current.content} draft={reviewedDraft} segments={reviewParts} rejected={reviewRejected}
                   view={reviewView} activeChange={activeReviewChange} disabled={previewLoading} fontSize={bodyFontSizePx}
                   lineHeight={{ compact: 1.6, normal: 1.85, relaxed: 2, loose: 2.2 }[lineHeightId]}
+                  onChoose={(index, accept) => {
+                    const next = new Set(reviewRejected);
+                    if (accept) next.delete(index); else next.add(index);
+                    changeReviewSelection(next);
+                  }}
                   onView={setReviewView} onLocate={locateReviewChange}
                   onEdit={(text) => { setReviewedDraft(text); ai.replaceText(text); setPreviewResult((preview) => preview ? { ...preview, content: text } : null); setReviewRejected(new Set()); setActiveReviewChange(-1); }}
                 /> : (
@@ -1980,6 +2209,7 @@ export default function NovelWrite() {
                       ref={bodyTextareaRef}
                       aria-label={t("write_body_label")}
                       readOnly={busy || isPreviewMode || Boolean(recoveryDraft) || versionActionLoading}
+                      onFocus={e => { if (window.innerWidth <= 600 && !e.currentTarget.readOnly) setTyping(true); }}
                       onBlur={rememberPosition}
                       onScroll={rememberPosition}
                       className={`textarea editor-body editor-body--line-height-${lineHeightId}${typewriterMode === "on" ? " editor-body--typewriter" : ""}`}
@@ -2015,7 +2245,7 @@ export default function NovelWrite() {
                         {t("write_discard_preview")}
                       </button>
                       <button type="button" className="btn btn-primary" disabled={previewLoading} onClick={() => void onConfirmPreview()}>
-                        {previewLoading ? t("write_saving") : t("write_accept_and_save")}
+                        {previewLoading ? t("write_saving") : chosenCount ? t("inline_save").replace("{count}", String(chosenCount)) : t("inline_finish")}
                       </button>
                     </div>
                   </div>
@@ -2086,7 +2316,7 @@ export default function NovelWrite() {
               original={preGenerateSnapshotRef.current} proposal={{ ...previewResult, content: normalizeBodyParagraphIndent(previewResult.content) }}
               report={previewResult.evaluate_result}
               segments={reviewParts} rejected={reviewRejected} useTitle={reviewTitle} useSummary={reviewSummary} disabled={previewLoading} activeChange={activeReviewChange}
-              onReview={(rejected, next) => { setReviewRejected(rejected); setReviewedDraft(next); ai.replaceText(next); }}
+              onReview={changeReviewSelection}
               onTitle={setReviewTitle} onSummary={setReviewSummary} onLocate={locateReviewChange}
             />}
             {rightTool === "generate" && activeId && !isPreviewMode ? (
@@ -2187,7 +2417,7 @@ export default function NovelWrite() {
                       ))}
                     </fieldset>
                     <p className="write-generate-behavior">
-                      {generateMode === "background" ? t("write_delivery_background_hint") : t("write_preview_behavior")}
+                      {generateMode === "background" ? t("task_candidate_hint") : t("write_preview_behavior")}
                     </p>
                     <button
                       type="button"
@@ -2684,10 +2914,7 @@ export default function NovelWrite() {
             <div className="write-selection-result-float__title">
               <span className="write-selection-result-float__badge">AI</span>
               <span>
-                {selectionPanel.mode === "rewrite" && t("write_selection_rewrite_title")}
-                {selectionPanel.mode === "expand" && t("write_selection_expand_title")}
-                {selectionPanel.mode === "polish" && t("write_selection_polish_title")}
-                {selectionPanel.mode === "append" && t("write_selection_append_title")}
+                {t(selectionPanel.proof ? "proof_suggestion" : "write_selection_" + selectionPanel.mode + "_title")}
               </span>
             </div>
             <button type="button" className="write-selection-result-float__close" onClick={closeSelectionPanel}>
@@ -2696,8 +2923,8 @@ export default function NovelWrite() {
           </div>
           <div className="write-command-context"><span>{t("write_scope_selection")}</span><span>{t("ai_settings_model")}: {generationModelLabel}</span></div>
           <div className="write-selection-result-float__body">
-            <details className="selection-original"><summary>{t("review_original")}</summary><p>{content.slice(selectionPanel.start, selectionPanel.end)}</p></details>
-            {ai.operation?.kind === "selection" ? <AiOperationPanel operation={ai.operation} onCancel={ai.cancel} onDismiss={closeSelectionPanel} /> : selectionPanel.streaming || (busy ? t("write_generating") : "")}
+            <details className="selection-original"><summary>{t("review_original")}</summary><p>{selectionPanel.original ?? content.slice(selectionPanel.start, selectionPanel.end)}</p></details>
+            {ai.operation?.kind === "selection" ? <AiOperationPanel operation={ai.operation} onCancel={ai.cancel} onDismiss={closeSelectionPanel} /> : <p>{selectionPanel.text || selectionPanel.streaming || (busy ? t("write_generating") : "")}</p>}
           </div>
           <div className="write-selection-result-float__actions">
             <button
@@ -2716,7 +2943,7 @@ export default function NovelWrite() {
             >
               {t("write_selection_copy")}
             </button>
-            <button
+            {!selectionPanel.proof && <button
               type="button"
               className="btn btn-ghost"
               disabled={busy}
@@ -2728,7 +2955,7 @@ export default function NovelWrite() {
               }
             >
               {t("write_selection_regenerate")}
-            </button>
+            </button>}
           </div>
         </div>
       ) : null}

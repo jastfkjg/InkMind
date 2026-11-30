@@ -286,6 +286,7 @@ def _run_single_chapter_task(
             accumulator=accumulator,
         )
 
+        preview_only = task.preview_only
         chapter_out: Chapter | None = None
         
         try:
@@ -300,6 +301,7 @@ def _run_single_chapter_task(
                     llm=llm,
                     fixed_title=fixed_title,
                     max_iterations=max_iterations,
+                    save_to_db=not preview_only,
                     word_count=word_count,
                 ):
                     if isinstance(result, Chapter):
@@ -313,7 +315,7 @@ def _run_single_chapter_task(
                     llm=llm,
                     fixed_title=fixed_title,
                     word_count=word_count,
-                    save_to_db=True,
+                    save_to_db=not preview_only,
                 ):
                     if isinstance(item, Chapter):
                         chapter_out = item
@@ -326,6 +328,7 @@ def _run_single_chapter_task(
                     llm=llm,
                     fixed_title=fixed_title,
                     max_iterations=max_iterations,
+                    save_to_db=not preview_only,
                     word_count=word_count,
                 ):
                     if isinstance(result, Chapter):
@@ -338,20 +341,15 @@ def _run_single_chapter_task(
 
             if chapter_out:
                 task.total_tokens = (task.total_tokens or 0) + accumulator.total_tokens
-                _update_task_status_safe(
-                    db, task, "completed", 
-                    progress_message=f"章节「{chapter_out.title}」生成完成",
-                    completed_count=1
-                )
-                
-                if task.task_items:
-                    task_item = task.task_items[0]
-                    _update_task_item_status_safe(
-                        db, task_item, "completed",
-                        generated_title=chapter_out.title,
-                        generated_content=chapter_out.content,
-                        chapter_id=chapter_out.id,
-                    )
+                if not task.task_items:
+                    raise ValueError("章节任务缺少结果记录")
+                task_item = task.task_items[0]
+                task_item.status = "completed"
+                task_item.completed_at = datetime.now(timezone.utc)
+                task_item.generated_title = chapter_out.title
+                task_item.generated_content = chapter_out.content
+                task_item.chapter_id = chapter_id if preview_only else chapter_out.id
+                _update_task_status(db, task, "completed", progress_message=f"章节「{chapter_out.title}」生成完成", completed_count=1)
                 logger.info(f"Task {task_id} completed successfully")
             else:
                 _update_task_status_safe(db, task, "failed", error_message="章节生成失败，未返回章节对象")
@@ -627,13 +625,14 @@ def start_single_chapter_task(
     word_count: int | None,
     agent_mode: str = "flexible",
     max_iterations: int = 10,
+    preview_only: bool = False,
 ) -> BackgroundTask:
     """启动单章节后台生成任务"""
     task = BackgroundTask(
         user_id=user_id,
         novel_id=novel_id,
         task_type="single_chapter",
-        request_json=json.dumps({"chapter_id": chapter_id, "title": title, "summary": summary,
+        request_json=json.dumps({"chapter_id": chapter_id, "preview_only": preview_only, "title": title, "summary": summary,
                                  "fixed_title": fixed_title, "word_count": word_count,
                                  "agent_mode": agent_mode, "max_iterations": max_iterations}, ensure_ascii=False),
         status="pending",

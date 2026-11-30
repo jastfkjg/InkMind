@@ -158,7 +158,7 @@ class LibraryMigrationTests(unittest.TestCase):
             with engine.begin() as conn:
                 row = conn.execute(text("SELECT title, background, updated_at, is_pinned, is_archived FROM novels WHERE id = 1")).one()
                 self.assertEqual(tuple(row), ("旧作品", "原始设定", "2026-09-01 00:00:00", 0, 0))
-                self.assertEqual(conn.scalar(text("SELECT content FROM chapters WHERE id = 1")), "完整正文保持原样")
+                self.assertEqual(tuple(conn.execute(text("SELECT content, deleted_at FROM chapters WHERE id = 1")).one()), ("完整正文保持原样", None))
                 conn.execute(text("UPDATE novels SET is_pinned = 1, is_archived = 1 WHERE id = 1"))
             main._migrate_sqlite()
             with engine.connect() as conn:

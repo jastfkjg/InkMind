@@ -1,15 +1,18 @@
-import { useLayoutEffect, useRef } from "react";
+import { useLayoutEffect, useMemo, useRef } from "react";
 import { useI18n } from "@/i18n";
-import type { ReviewSegment } from "@/utils/previewReview";
+import { inlineChanges, type ReviewSegment } from "@/utils/previewReview";
 
 export type ReviewView = "draft" | "original" | "diff";
 type Props = {
   original: string; draft: string; segments: ReviewSegment[]; rejected: Set<number>;
   view: ReviewView; activeChange: number; disabled: boolean; fontSize: number; lineHeight: number;
+  onChoose: (index: number, accept: boolean) => void;
   onView: (view: ReviewView) => void; onLocate: (index: number) => void; onEdit: (text: string) => void;
 };
-export default function ReviewDocument({ original, draft, segments, rejected, view, activeChange, disabled, fontSize, lineHeight, onView, onLocate, onEdit }: Props) {
+export default function ReviewDocument({ original, draft, segments, rejected, view, activeChange, disabled, fontSize, lineHeight, onView, onLocate, onEdit, onChoose }: Props) {
   const { t } = useI18n();
+  const highlights = useMemo(() => segments.map(s => s.changed ? inlineChanges(s.before, s.after) : null), [segments]);
+  const renderRuns = (runs?: { text: string; changed: boolean }[]) => runs?.map((run, index) => run.changed ? <mark key={index}>{run.text}</mark> : run.text);
   const scroll = useRef<HTMLDivElement>(null);
   const changes = segments.map((s, i) => s.changed ? i : -1).filter((i) => i >= 0);
   const position = changes.indexOf(activeChange);
@@ -37,8 +40,12 @@ export default function ReviewDocument({ original, draft, segments, rejected, vi
           : segments.map((segment, i) => <div data-review-segment={i} key={i} className={`review-document__segment${segment.changed ? " is-changed" : ""}${i === activeChange ? " is-current" : ""}`}>
             {segment.changed ? <>
               <div className="review-document__change-label">{t(rejected.has(i) ? "review_kept_original" : "review_selected_change")}</div>
-              {segment.before && <div className="review-document__before"><small>{t("review_original")}</small><div>{segment.before}</div></div>}
-              <div className="review-document__after"><small>{t("review_proposal")}</small><div>{segment.after || t("review_delete")}</div></div>
+              {segment.before && <div className="review-document__before"><small>{t("review_original")}</small><div>{renderRuns(highlights[i]?.before)}</div></div>}
+              <div className="review-document__after"><small>{t("review_proposal")}</small><div>{segment.after ? renderRuns(highlights[i]?.after) : t("review_delete")}</div></div>
+              <div className="review-choice" role="group" aria-label={t("review_select_change").replace("{count}", String(changes.indexOf(i) + 1))}>
+                <button className="btn btn-ghost" disabled={disabled} aria-pressed={rejected.has(i)} onClick={() => onChoose(i, false)}>{t("inline_keep")}</button>
+                <button className="btn btn-ghost" disabled={disabled} aria-pressed={!rejected.has(i)} onClick={() => onChoose(i, true)}>{t("inline_take")}</button>
+              </div>
             </> : segment.after}
           </div>)}
       </div>}

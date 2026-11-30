@@ -82,11 +82,14 @@ def create_single_task(
     
     if body.chapter_id is not None and not db.query(Chapter).filter_by(id=body.chapter_id, novel_id=novel.id).first():
         raise HTTPException(404, "章节不存在")
+    if body.preview_only and body.chapter_id is None:
+        raise HTTPException(422, "生成审阅稿需要指定章节。")
     task = start_single_chapter_task(
         db,
         user_id=user.id,
         novel_id=body.novel_id,
         chapter_id=body.chapter_id,
+        preview_only=body.preview_only,
         title=body.title,
         summary=body.summary,
         fixed_title=body.fixed_title,

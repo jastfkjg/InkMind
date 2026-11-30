@@ -3,7 +3,7 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.responses import StreamingResponse
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from app.database import get_db
@@ -22,6 +22,7 @@ from app.schemas.chapter import (
     ChapterBatchGenerateIn,
     ChapterConfirmIn,
     ChapterCreate,
+    DeletedChapterOut,
     ChapterEvaluateIn,
     ChapterGenerateIn,
     ChapterOut,
@@ -34,7 +35,7 @@ from app.schemas.chapter import (
     ChapterVersionDiffOut,
     ChapterVersionOut,
 )
-from app.services.chapter_eval import parse_evaluation_json, stream_evaluate_tokens
+from app.services.chapter_eval import parse_evaluation_json, proofreading_references, stream_evaluate_tokens
 from app.services.chapter_gen import (
     build_generation_prompt,
     parse_chapter_generation_json,
@@ -61,6 +62,8 @@ from app.services.chapter_version import (
     rollback_to_version,
     save_version_before_change,
 )
+
+from app.services.chapter_trash import move_to_trash
 
 router = APIRouter(prefix="/novels/{novel_id}/chapters", tags=["chapters"])
 
@@ -257,7 +260,7 @@ def generate_chapter(
                                 eval_buf.append(part)
                                 yield ndjson_line({"activity": True})
                         eval_raw = "".join(eval_buf)
-                        evaluate_result = parse_evaluation_json(eval_raw)
+                        evaluate_result = parse_evaluation_json(eval_raw, body_text)
                         yield ndjson_line({"evaluate": evaluate_result.model_dump(mode="json")})
 
                         if evaluate_result.de_ai_score < auto_audit_min_score:
@@ -447,7 +450,7 @@ def generate_chapter_sse(
                             )):
                                 eval_buf.append(part)
                         eval_raw = "".join(eval_buf)
-                        evaluate_result = parse_evaluation_json(eval_raw)
+                        evaluate_result = parse_evaluation_json(eval_raw, body_text)
 
                         if evaluate_result.de_ai_score < auto_audit_min_score:
                             needs_revision = True
@@ -503,7 +506,6 @@ def confirm_generation(
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="章节不存在")
 
     if target is None:
-        from sqlalchemy import func, select
         max_order = db.scalar(
             select(func.max(Chapter.sort_order)).where(Chapter.novel_id == novel.id)
         )
@@ -656,7 +658,7 @@ def suggest_title_for_chapter(
             detail="请在 AI 设置中配置并选择可用的正文生成模型",
         )
     ch = db.get(Chapter, chapter_id)
-    if ch is None or ch.novel_id != novel_id:
+    if ch is None or ch.novel_id != novel_id or ch.deleted_at is not None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="章节不存在")
 
     existing_titles = list_existing_chapter_titles(db, novel_id, exclude_chapter_id=chapter_id)
@@ -714,7 +716,7 @@ def ai_evaluate_chapter(
             detail="请在 AI 设置中配置并选择可用的正文生成模型",
         )
     ch = db.get(Chapter, chapter_id)
-    if ch is None or ch.novel_id != novel_id:
+    if ch is None or ch.novel_id != novel_id or ch.deleted_at is not None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="章节不存在")
 
     title_eff = ch.title if body.title is None else body.title
@@ -731,6 +733,8 @@ def ai_evaluate_chapter(
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e)) from e
 
+    references = proofreading_references(db, ch, content_eff or "")
+
     def gen():
         buf: list[str] = []
         reported = 0
@@ -743,7 +747,7 @@ def ai_evaluate_chapter(
                     title=title_eff or "",
                     summary=summary_eff or "",
                     content=content_eff or "",
-                    language=language,
+                    language=language, references=references,
                 )):
                     buf.append(part)
                     from app.services.chapter_eval import partial_evaluation_issues
@@ -754,7 +758,7 @@ def ai_evaluate_chapter(
                     yield ndjson_line({"activity": True})
             raw = "".join(buf)
             with ai_span("chapter.ai_evaluate.parse", novel_id=novel_id, chapter_id=chapter_id):
-                out = parse_evaluation_json(raw)
+                out = parse_evaluation_json(raw, content_eff or "", references)
             yield ndjson_line({"evaluate": out.model_dump(mode="json")})
         except ValueError as e:
             yield ndjson_line({"error": str(e)})
@@ -800,7 +804,7 @@ def selection_ai(
             detail="请在 AI 设置中配置并选择可用的正文生成模型",
         )
     ch = db.get(Chapter, chapter_id)
-    if ch is None or ch.novel_id != novel_id:
+    if ch is None or ch.novel_id != novel_id or ch.deleted_at is not None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="章节不存在")
     if not (body.chapter_content or "").strip():
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="章节正文为空")
@@ -879,7 +883,7 @@ def revise_chapter(
             detail="请在 AI 设置中配置并选择可用的正文生成模型",
         )
     ch = db.get(Chapter, chapter_id)
-    if ch is None or ch.novel_id != novel_id:
+    if ch is None or ch.novel_id != novel_id or ch.deleted_at is not None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="章节不存在")
 
     mode = body.mode or "rewrite"
@@ -986,6 +990,24 @@ def create_chapter(
     return ch
 
 
+@router.get("/trash", response_model=list[DeletedChapterOut])
+def list_deleted_chapters(novel_id: int, user: CurrentUser, db: Annotated[Session, Depends(get_db)]) -> list[Chapter]:
+    _get_owned_novel(db, user.id, novel_id)
+    return db.query(Chapter).execution_options(include_deleted_chapters=True).filter(
+        Chapter.novel_id == novel_id, Chapter.deleted_at.is_not(None),
+    ).order_by(Chapter.deleted_at.desc(), Chapter.id.desc()).all()
+
+
+@router.post("/{chapter_id}/restore", response_model=ChapterOut)
+def restore_chapter(novel_id: int, chapter_id: int, user: CurrentUser, db: Annotated[Session, Depends(get_db)]) -> Chapter:
+    _get_owned_novel(db, user.id, novel_id)
+    db.execute(update(Chapter).where(
+        Chapter.novel_id == novel_id, Chapter.id == chapter_id, Chapter.deleted_at.is_not(None),
+    ).values(deleted_at=None, updated_at=Chapter.updated_at))
+    db.commit()
+    return get_chapter(novel_id, chapter_id, user, db)
+
+
 @router.get("/{chapter_id}", response_model=ChapterOut)
 def get_chapter(
     novel_id: int,
@@ -995,7 +1017,7 @@ def get_chapter(
 ) -> Chapter:
     _get_owned_novel(db, user.id, novel_id)
     ch = db.get(Chapter, chapter_id)
-    if ch is None or ch.novel_id != novel_id:
+    if ch is None or ch.novel_id != novel_id or ch.deleted_at is not None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="章节不存在")
     return ch
 
@@ -1010,7 +1032,7 @@ def update_chapter(
 ) -> Chapter:
     _get_owned_novel(db, user.id, novel_id)
     ch = db.get(Chapter, chapter_id)
-    if ch is None or ch.novel_id != novel_id:
+    if ch is None or ch.novel_id != novel_id or ch.deleted_at is not None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="章节不存在")
     data = body.model_dump(exclude_unset=True)
     skip_version = data.pop("skip_version", False)
@@ -1041,15 +1063,9 @@ def delete_chapter(
 ) -> None:
     _get_owned_novel(db, user.id, novel_id)
     ch = db.get(Chapter, chapter_id)
-    if ch is None or ch.novel_id != novel_id:
+    if ch is None or ch.novel_id != novel_id or ch.deleted_at is not None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="章节不存在")
-    db.delete(ch)
-    db.commit()
-    remaining = db.query(Chapter).filter(Chapter.novel_id == novel_id).order_by(Chapter.sort_order, Chapter.id).all()
-    for i, c in enumerate(remaining):
-        if c.sort_order != i:
-            c.sort_order = i
-    db.commit()
+    move_to_trash(db, ch)
 
 
 @router.get("/{chapter_id}/versions", response_model=list[ChapterVersionOut])
@@ -1062,7 +1078,7 @@ def list_chapter_versions(
 ) -> list[ChapterVersion]:
     _get_owned_novel(db, user.id, novel_id)
     ch = db.get(Chapter, chapter_id)
-    if ch is None or ch.novel_id != novel_id:
+    if ch is None or ch.novel_id != novel_id or ch.deleted_at is not None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="章节不存在")
     return get_chapter_versions(db, chapter_id, limit=limit)
 
@@ -1078,7 +1094,7 @@ def compare_two_versions(
 ) -> ChapterVersionDiffOut:
     _get_owned_novel(db, user.id, novel_id)
     ch = db.get(Chapter, chapter_id)
-    if ch is None or ch.novel_id != novel_id:
+    if ch is None or ch.novel_id != novel_id or ch.deleted_at is not None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="章节不存在")
     
     result = compare_versions(db, chapter_id, version_id_1, version_id_2)
@@ -1097,7 +1113,7 @@ def get_chapter_version_detail(
 ) -> ChapterVersion:
     _get_owned_novel(db, user.id, novel_id)
     ch = db.get(Chapter, chapter_id)
-    if ch is None or ch.novel_id != novel_id:
+    if ch is None or ch.novel_id != novel_id or ch.deleted_at is not None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="章节不存在")
 
     version = get_chapter_version(db, chapter_id, version_id)
@@ -1116,7 +1132,7 @@ def compare_version_with_current_chapter(
 ) -> ChapterVersionDiffOut:
     _get_owned_novel(db, user.id, novel_id)
     ch = db.get(Chapter, chapter_id)
-    if ch is None or ch.novel_id != novel_id:
+    if ch is None or ch.novel_id != novel_id or ch.deleted_at is not None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="章节不存在")
     
     result = compare_version_with_current(db, ch, version_id)
@@ -1135,7 +1151,7 @@ def rollback_chapter_to_version(
 ) -> Chapter:
     _get_owned_novel(db, user.id, novel_id)
     ch = db.get(Chapter, chapter_id)
-    if ch is None or ch.novel_id != novel_id:
+    if ch is None or ch.novel_id != novel_id or ch.deleted_at is not None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="章节不存在")
     
     updated_ch = rollback_to_version(

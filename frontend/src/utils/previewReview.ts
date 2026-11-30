@@ -34,3 +34,37 @@ export function reviewSegments(original: string, proposal: string): ReviewSegmen
 export function reviewedContent(segments: ReviewSegment[], rejected: ReadonlySet<number>): string {
   return segments.map((segment, index) => rejected.has(index) ? segment.before : segment.after).join("");
 }
+
+/** Diff words and individual CJK characters inside a changed paragraph. */
+export function inlineChanges(before: string, after: string) {
+  const tokens = (s: string) => s.match(/[\p{Script=Latin}\p{N}]+|\s+|[^]/gu) ?? [];
+  const a = tokens(before), b = tokens(after);
+  let first = 0, last = 0;
+  while (first < a.length && first < b.length && a[first] === b[first]) first++;
+  while (last < a.length - first && last < b.length - first && a[a.length - last - 1] === b[b.length - last - 1]) last++;
+  const left = a.slice(first, a.length - last), right = b.slice(first, b.length - last);
+  const sameLeft = new Set<number>(), sameRight = new Set<number>();
+  if (left.length * right.length <= 90_000) {
+    const scores = Array.from({ length: left.length + 1 }, () => new Uint32Array(right.length + 1));
+    for (let i = left.length - 1; i >= 0; i--) for (let j = right.length - 1; j >= 0; j--) {
+      scores[i][j] = left[i] === right[j] ? 1 + scores[i + 1][j + 1] : Math.max(scores[i + 1][j], scores[i][j + 1]);
+    }
+    let i = 0, j = 0;
+    while (i < left.length && j < right.length) {
+      if (left[i] === right[j]) { sameLeft.add(i++); sameRight.add(j++); }
+      else if (scores[i + 1][j] >= scores[i][j + 1]) i++;
+      else j++;
+    }
+  }
+  function runs(side: string[], same: Set<number>) {
+    const result: { text: string; changed: boolean }[] = [];
+    side.forEach((token, index) => {
+      const changed = index >= first && index < side.length - last && !same.has(index - first);
+      const previous = result[result.length - 1];
+      if (previous?.changed === changed) previous.text += token;
+      else result.push({ text: token, changed });
+    });
+    return result;
+  }
+  return { before: runs(a, sameLeft), after: runs(b, sameRight) };
+}

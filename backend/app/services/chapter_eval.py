@@ -9,11 +9,33 @@ from typing import Any
 
 from app.language import Language
 from app.llm.base import LLMProvider
-from app.models import Novel
+from sqlalchemy import or_
+from sqlalchemy.orm import Session
+
+from app.models import Chapter, Character, Novel, NovelMemo
 from app.prompts import get_prompt
-from app.schemas.chapter import ChapterEvaluateIssue, ChapterEvaluateOut
+from app.schemas.chapter import ChapterEvaluateIssue, ChapterEvaluateOut, ProofReference
 
 _EVAL_BODY_MAX = 18000
+
+
+def proofreading_references(db: Session, chapter: Chapter, content: str) -> list[ProofReference]:
+    """Use bounded excerpts that an author can verify against this work."""
+    previous = db.query(Chapter).filter(Chapter.novel_id == chapter.novel_id, or_(
+        Chapter.sort_order < chapter.sort_order,
+        (Chapter.sort_order == chapter.sort_order) & (Chapter.id < chapter.id),
+    )).order_by(Chapter.sort_order.desc(), Chapter.id.desc()).limit(4)
+    refs = [ProofReference(source=f"chapter-{row.id}", title=row.title, quote=row.content[-1400:]) for row in previous if row.content]
+    people = db.query(Character).filter_by(novel_id=chapter.novel_id).order_by(Character.id)
+    for person in people:
+        if person.name and person.name in content:
+            refs.append(ProofReference(source=f"person-{person.id}", title=person.name,
+                                       quote="\n".join(filter(None, (person.profile, person.notes)))[:800]))
+            if len(refs) >= 10:
+                break
+    notes = db.query(NovelMemo).filter_by(novel_id=chapter.novel_id).order_by(NovelMemo.updated_at.desc(), NovelMemo.id.desc()).limit(6)
+    refs.extend(ProofReference(source=f"memo-{note.id}", title=note.title, quote=note.body[:800]) for note in notes if note.body)
+    return refs
 
 
 def _strip_code_fence(raw: str) -> str:
@@ -52,9 +74,13 @@ def build_evaluate_messages(
 
 
 def stream_evaluate_tokens(
-    llm: LLMProvider, novel: Novel, *, title: str, summary: str, content: str, language: Language = "zh"
+    llm: LLMProvider, novel: Novel, *, title: str, summary: str, content: str, language: Language = "zh",
+    references: list[ProofReference] | None = None,
 ) -> Iterator[str]:
     system, user_msg = build_evaluate_messages(novel, title=title, summary=summary, content=content, language=language)
+    if references:
+        system += get_prompt("evaluate_references", language)
+        user_msg += "\n" + json.dumps([ref.model_dump() for ref in references], ensure_ascii=False)
     yield from llm.stream_complete(system, user_msg)
 
 
@@ -62,10 +88,10 @@ def evaluate_chapter(
     llm: LLMProvider, novel: Novel, *, title: str, summary: str, content: str, language: Language = "zh"
 ) -> ChapterEvaluateOut:
     raw = "".join(stream_evaluate_tokens(llm, novel, title=title, summary=summary, content=content, language=language))
-    return parse_evaluation_json(raw)
+    return parse_evaluation_json(raw, content)
 
 
-def parse_evaluation_json(raw: str) -> ChapterEvaluateOut:
+def parse_evaluation_json(raw: str, content: str = "", references: list[ProofReference] | None = None) -> ChapterEvaluateOut:
     text = _strip_code_fence(raw)
     data: Any
     try:
@@ -102,7 +128,22 @@ def parse_evaluation_json(raw: str) -> ChapterEvaluateOut:
                 aspect = "问题"
             if not detail:
                 detail = "（未说明）"
-            issues_out.append(ChapterEvaluateIssue(aspect=aspect[:800], detail=detail[:4000]))
+            quote = item.get("quote")
+            suggestion = item.get("suggestion")
+            anchored = isinstance(quote, str) and bool(quote.strip()) and content.count(quote) == 1
+            cited = item.get("reference")
+            reference = None
+            if isinstance(cited, dict):
+                evidence = cited.get("quote")
+                source = next((ref for ref in references or [] if ref.source == cited.get("source")), None)
+                if not anchored or not source or not isinstance(evidence, str) or not evidence.strip() or evidence not in source.quote:
+                    continue
+                reference = source.model_copy(update={"quote": evidence})
+            issues_out.append(ChapterEvaluateIssue(
+                reference=reference,
+                aspect=aspect[:800], detail=detail[:4000], quote=quote if anchored else "",
+                suggestion=suggestion if anchored and isinstance(suggestion, str) and suggestion.strip() else "",
+            ))
 
     return ChapterEvaluateOut(issues=issues_out, de_ai_score=score)
 

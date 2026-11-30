@@ -8,6 +8,8 @@ interface ChapterSidebarProps {
   activeId: number | null;
   sidebarOpen: boolean;
   onSelectChapter: (id: number) => void;
+  onSearch: () => void;
+  onTrash: () => void;
   onAddChapter: () => void;
   onDeleteChapter: (id: number) => void;
   disabled?: boolean;
@@ -19,7 +21,7 @@ function ChapterSidebar({
   activeId,
   sidebarOpen,
   onSelectChapter,
-  onAddChapter,
+  onAddChapter, onSearch, onTrash,
   onDeleteChapter,
   disabled = false,
   selectionDisabled = disabled,
@@ -43,6 +45,7 @@ function ChapterSidebar({
           <SearchOutlined aria-hidden="true" />
           <input className="input write-chapter-search" type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t("write_search_chapters")} aria-label={t("write_search_chapters")} />
         </div>
+        <button type="button" className="chapter-search-book" disabled={selectionDisabled} onClick={onSearch}><SearchOutlined aria-hidden="true" /> {t("book_search")}</button>
         <div className="chapter-list stack-sm">
           {chapters.length === 0 ? (
             <p className="muted write-chapter-empty-hint">
@@ -83,6 +86,7 @@ function ChapterSidebar({
           )}
           {chapters.length > 0 && filtered.length === 0 && <p className="muted write-chapter-empty-hint">{t("write_search_empty")}</p>}
         </div>
+        <button type="button" className="chapter-trash-button" onClick={onTrash} disabled={disabled}>{t("chapter_trash")}</button>
       </div>
     </aside>
   );

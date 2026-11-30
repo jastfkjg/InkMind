@@ -10,7 +10,7 @@ async (page) => {
   await page.getByRole('button', { name: 'plus 创建新作品', exact: true }).click();
   const editor = page.getByRole('textbox', { name: '章节正文', exact: true });
   await editor.waitFor();
-  const novelPath = page.url().replace('/write', '');
+  const novelPath = new URL(page.url()).pathname.replace('/write', '');
   const novelId = Number(novelPath.split('/').at(-1));
   const chapters = async () => (await page.request.get(`http://127.0.0.1:18991/novels/${novelId}/chapters`)).json();
   check((await chapters()).length === 1 && await editor.inputValue() === '', 'New work must open exactly one blank chapter');

@@ -185,7 +185,7 @@ export default function NovelLayout() {
         }}
       >
         <AntApp component={false}>
-          <Outlet context={{ novel, setNovel }} />
+          <Outlet key={id} context={{ novel, setNovel }} />
         </AntApp>
       </Content>
     </Layout>

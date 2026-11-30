@@ -3,8 +3,8 @@ import { useI18n } from "@/i18n";
 import type { ChapterEvaluateResult } from "@/api/client";
 import type { AiOperation } from "./useAiOperation";
 
-type Props = { operation: AiOperation; onCancel: () => void; onDismiss: () => void; onEdit?: (text: string) => void; report?: ChapterEvaluateResult | null };
-export default function AiOperationPanel({ operation: op, onCancel, onDismiss, onEdit, report }: Props) {
+type Props = { operation: AiOperation; onCancel: () => void; onDismiss: () => void; onEdit?: (text: string) => void; onProof?: (issue: ChapterEvaluateResult["issues"][number], preview: boolean) => void; report?: ChapterEvaluateResult | null };
+export default function AiOperationPanel({ operation: op, onCancel, onDismiss, onEdit, report, onProof }: Props) {
   const { t } = useI18n();
   const [now, setNow] = useState(Date.now());
   const [following, setFollowing] = useState(true);
@@ -45,12 +45,18 @@ export default function AiOperationPanel({ operation: op, onCancel, onDismiss, o
     {(op.status === "cancelled" || op.status === "error") && <p className="write-ai-stream__notice">{t("ai_stream_partial")}</p>}
     <details className="write-ai-stream__steps"><summary>{t("ai_stream_steps")}</summary><ol>{op.phases.map((phase, i) => <li key={i}>{phase}</li>)}</ol></details>
     {report && !running && <div className="write-ai-stream__report">
-      <strong>{t("write_deai_score").replace("{score}", String(report.de_ai_score))}</strong>
-      <details><summary>{t("write_evaluate_issues")} · {report.issues.length}</summary>
-        {report.issues.map((issue, i) => <p key={i}><strong>{issue.aspect}</strong><br />{issue.detail}</p>)}
-      </details>
+      {report.issues.length === 0 && <p>{t("write_evaluate_no_issues")}</p>}
+      {report.issues.map((issue, i) => <article className="proof-issue" key={i}>
+        <strong>{issue.aspect}</strong><p>{issue.detail}</p>
+        {issue.quote && <><blockquote>{issue.quote}</blockquote>
+          {issue.reference && <blockquote><small>{issue.reference.title}</small><br />{issue.reference.quote}</blockquote>}<div className="review-choice">
+          <button className="btn btn-ghost" onClick={() => onProof?.(issue, false)}>{t("proof_locate")}</button>
+          {issue.suggestion && <button className="btn btn-ghost" onClick={() => onProof?.(issue, true)}>{t("proof_try")}</button>}
+        </div></>}
+      </article>)}
+      <small>{t("write_deai_score").replace("{score}", String(report.de_ai_score))}</small>
     </div>}
-    {op.text ? <>
+    {op.text && !report ? <>
       <p className="write-ai-stream__caption">{t(op.kind === "evaluate" ? (running ? "ai_stream_observations" : "write_ai_check_result_title") : "ai_stream_draft")}</p>
       {onEdit && op.status === "ready" ? <textarea ref={editRef} className="textarea write-ai-stream__edit" aria-label={t("ai_stream_edit")} value={op.text} onChange={(event) => onEdit(event.target.value)} />
         : <div ref={scrollRef} className="write-ai-stream__text" tabIndex={0} role="region" aria-label={t(op.kind === "evaluate" ? "write_ai_check_result_title" : "ai_stream_draft")} onScroll={() => {

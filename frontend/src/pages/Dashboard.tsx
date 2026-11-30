@@ -83,9 +83,9 @@ export default function Dashboard() {
     .sort((a, b) => Number(Boolean(b.is_pinned)) - Number(Boolean(a.is_pinned)) ||
       (sort === "title" ? a.title.localeCompare(b.title) : Date.parse(b.last_edited_at || b.updated_at) - Date.parse(a.last_edited_at || a.updated_at))), [novels, query, sort, scope]);
 
-  function writingEntry(novel: NovelListItem): string {
+  function writingEntry(novel: NovelListItem, lastEdit = false): string {
     const position = user ? readPosition(localStorage, sessionKey(user.id, novel.id)) : null;
-    const chapterId = position?.chapterId ?? novel.last_chapter_id;
+    const chapterId = lastEdit ? novel.last_chapter_id : position?.chapterId ?? novel.last_chapter_id;
     return novelPrimaryHref(novel) + (chapterId ? `?chapter=${chapterId}` : "");
   }
 
@@ -178,10 +178,10 @@ export default function Dashboard() {
           <section className="library-recent" aria-label={t("library_recent_continue")}>
             <div className="library-recent__main">
               <div className="library-recent__label"><EditOutlined aria-hidden="true" />{t("library_recent_continue")}</div>
-              <Link to={writingEntry(recentNovel)} title={recentNovel.title || t("dashboard_untitled")}>{recentNovel.title || t("dashboard_untitled")}</Link>
+              <Link to={writingEntry(recentNovel, true)} title={recentNovel.title || t("dashboard_untitled")}>{recentNovel.title || t("dashboard_untitled")}</Link>
               <p><span>{recentNovel.last_chapter_title || t("write_untitled_chapter")}</span><span aria-hidden="true"> · </span><time dateTime={recentNovel.last_edited_at || recentNovel.updated_at}>{relativeEditTime(recentNovel.last_edited_at || recentNovel.updated_at, language)}</time></p>
             </div>
-            <Button type="primary" icon={<ArrowRightOutlined />} iconPlacement="end" onClick={() => nav(writingEntry(recentNovel))}>{t("dashboard_write")}</Button>
+            <Button type="primary" icon={<ArrowRightOutlined />} iconPlacement="end" onClick={() => nav(writingEntry(recentNovel, true))}>{t("dashboard_write")}</Button>
           </section>
         )}
         <div className="library-toolbar">

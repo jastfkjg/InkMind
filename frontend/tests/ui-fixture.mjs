@@ -35,6 +35,7 @@ const novels = demo ? [novel,
 const chapterStore = new Map([[901, chapters], [905, []], [906, []]]);
 const people = demo ? [{ id: 901, novel_id: 901, name: '林照', profile: '身份：年轻的修信师，沿着失落的邮路寻找父亲。\n性格：安静、敏锐，对未说出口的话格外在意。\n习惯：读信前会先抚平信封的折痕。', notes: '父亲留下的地图，是她寻找旧邮路的线索。\n她知道银杏叶上的盐来自海，却还没有告诉任何人。', created_at: novel.created_at, updated_at: novel.updated_at }] : [];
 const memos = demo ? [{ id: 901, novel_id: 901, title: '北门与旧邮路', body: '老人提醒林照：“今天别走北门。”\n\n第三章让她在旧驿站发现北门的邮戳，回收这个伏笔。\n银杏叶上的盐与父亲地图里的蓝线，都指向同一条被遗忘的路。', created_at: novel.created_at, updated_at: novel.updated_at }] : [];
+const trash = [];
 const writes = [];
 const confirmations = [];
 let failSaves = false, failMemos = false, delay = 0, emptyProviders = false, failSettings = false, failProbe = false, failRetry = false;
@@ -74,6 +75,22 @@ createServer(async (req, res) => {
   if (path === '/meta/llm-connection-test') { json({ status: body.target === 'generation' ? 'ok' : 'unconfigured' }); return; }
   if (path === '/meta/llm-providers') { json({ builtin: emptyProviders ? [] : [{ id: 'fixture', label: 'Local fixture', models: ['fixture', 'fixture-other'], default_model: 'fixture' }], default: emptyProviders ? '' : 'fixture', custom_llms: customLlms, agent_builtin: null, generation_custom_llm_id: null, agent_custom_llm_id: null }); return; }
   if (path === '/background-tasks') { json(tasks); return; }
+  if (path === '/background-tasks/single' || path === '/background-tasks/batch') {
+    const rows = chapterStore.get(body.novel_id);
+    const batch = path.endsWith('/batch');
+    const count = batch ? body.chapter_count : 1;
+    const task = { ...tasks[0], id: Math.max(0, ...tasks.map(t => t.id)) + 1, novel_id: body.novel_id, task_type: batch ? 'batch_chapters' : 'single_chapter', batch_count: count, completed_count: 0, current_index: 0, preview_only: !!body.preview_only, status: 'pending', task_items: [] };
+    tasks.push(task); json(task, 201);
+    setTimeout(() => {
+      const items = Array.from({ length: count }, (_, index) => {
+        const chapter = rows.find(row => row.id === body.chapter_id) || makeChapter(Math.max(0, ...rows.map(c => c.id)) + 1, '后台新章 ' + (index + 1), '后台生成的正文。');
+        if (!body.chapter_id) rows.push(chapter);
+        return { id: task.id * 100 + index, sort_order: index, status: 'completed', chapter_id: chapter.id, generated_title: chapter.title, generated_content: chapter.content + '新的候选段。', summary: body.summary };
+      });
+      Object.assign(task, { status: 'completed', current_index: count, completed_count: count, task_items: items });
+    }, 250);
+    return;
+  }
   if (path.startsWith('/background-tasks/')) { const task = tasks.find(t => t.id === Number(path.split('/')[2])); if (path.endsWith('/retry')) { if (failRetry) { json({ detail: '测试重试失败' }, 503); return; } if (task.status !== 'failed') { json({ detail: '任务状态已变化' }, 409); return; } task.status = 'running'; task.error_message = null; task.retryable = false; retries.push(task.id); json(task); return; } json(path.endsWith('/progress') ? { ...task, task_id: task.id, progress: 40 } : task); return; }
   if (path.startsWith('/usage')) { json({ total_calls: 0, total_input_tokens: 0, total_output_tokens: 0, total_tokens: 0, builtin_calls: 0, builtin_input_tokens: 0, builtin_output_tokens: 0, builtin_total_tokens: 0, custom_calls: 0, custom_input_tokens: 0, custom_output_tokens: 0, custom_total_tokens: 0, items: [] }); return; }
   const novelId = Number(path.split('/')[2]);
@@ -99,6 +116,16 @@ createServer(async (req, res) => {
     if (failSaves) { json({ detail: '测试网络错误：请重试' }, 503); return; }
     const ch = currentChapters.find(c => c.id === body.chapter_id); confirmations.push(body); Object.assign(ch, { title: body.title, summary: body.summary, content: body.content, updated_at: new Date().toISOString() }); json(ch); return;
   }
+  if (route.endsWith('/chapters/trash')) { json(trash.filter(ch => ch.novel_id === novelId)); return; }
+  if (route.endsWith('/restore')) {
+    const index = trash.findIndex(ch => ch.id === Number(path.split('/')[4]) && ch.novel_id === novelId);
+    if (index < 0) { json({}, 404); return; }
+    const [chapter] = trash.splice(index, 1); currentChapters.push(chapter); currentChapters.sort((a, b) => a.sort_order - b.sort_order); json(chapter); return;
+  }
+  if (route.endsWith('/ai-evaluate')) {
+    res.writeHead(200, { 'Content-Type': 'application/x-ndjson' });
+    res.end(JSON.stringify({ evaluate: { de_ai_score: 80, issues: [{ aspect: '开头可以更简洁', detail: '删去赘词。', quote: '雨停的时候', suggestion: '雨停后' }] } }) + '\n'); return;
+  }
   const match = route.match(/^\/novels\/current\/chapters\/(\d+)$/);
   if (match) {
     const ch = currentChapters.find(c => c.id === Number(match[1]));
@@ -107,7 +134,7 @@ createServer(async (req, res) => {
       if (failSaves) { json({ detail: '测试网络错误：请重试' }, 503); return; }
       Object.assign(ch, body, { updated_at: new Date().toISOString() }); json(ch); return;
     }
-    if (req.method === 'DELETE') { currentChapters.splice(currentChapters.indexOf(ch), 1); json({}); return; }
+    if (req.method === 'DELETE') { trash.push({ ...ch, deleted_at: new Date().toISOString() }); currentChapters.splice(currentChapters.indexOf(ch), 1); json({}); return; }
     json(ch); return;
   }
   if (/versions$/.test(route)) { json([{ id: 1, chapter_id: Number(path.split('/')[4]), version_number: 1, title: '归途', summary: '', content: '　　历史正文。', change_type: 'manual', created_at: novel.created_at }]); return; }

@@ -1,3 +1,4 @@
+import json
 from datetime import datetime, timezone
 from typing import Literal
 
@@ -148,6 +149,7 @@ class Chapter(Base):
     )
 
     novel: Mapped["Novel"] = relationship("Novel", back_populates="chapters")
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     versions: Mapped[list["ChapterVersion"]] = relationship(
         "ChapterVersion", back_populates="chapter", cascade="all, delete-orphan"
     )
@@ -257,6 +259,14 @@ class BackgroundTask(Base):
     @property
     def novel_title(self) -> str:
         return self.novel.title if self.novel else ""
+
+    @property
+    def preview_only(self) -> bool:
+        try:
+            request = json.loads(self.request_json or "{}")
+        except (ValueError, TypeError):
+            return False
+        return isinstance(request, dict) and request.get("preview_only") is True
 
     @property
     def retryable(self) -> bool:
