@@ -22,12 +22,12 @@ async (page) => {
   check((await state()).writes.length === initial.writes.length && (await state()).confirmations.length === 0, 'Preview must never autosave');
   await page.screenshot({ path: '/tmp/inkmind-review-new.png' });
   await control({ failSaves: true });
-  await page.getByRole('button', { name: /^保存所选修改/ }).click();
+  await page.getByRole('button', { name: /^保存修改$/ }).click();
   await page.getByRole('alert').filter({ hasText: '测试网络错误' }).waitFor();
   check(await page.getByRole('textbox', { name: '编辑 AI 草稿，采用后保存' }).inputValue() === candidate, 'Failed confirmation must retain reviewed text');
   check((await state()).confirmations.length === 0, 'Failed confirmation must not mutate server');
   await control({ failSaves: false });
-  await page.getByRole('button', { name: /^保存所选修改/ }).click();
+  await page.getByRole('button', { name: /^保存修改$/ }).click();
   await page.getByRole('button', { name: '生成预览', exact: true }).waitFor();
   await page.waitForTimeout(1200);
   const saved = await state();

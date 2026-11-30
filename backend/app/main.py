@@ -106,8 +106,14 @@ def _migrate_sqlite() -> None:
                 conn.execute(text("ALTER TABLE users ADD COLUMN agent_custom_llm_id INTEGER REFERENCES user_custom_llms(id) ON DELETE SET NULL"))
             if "generation_custom_llm_id" not in cols_users:
                 conn.execute(text("ALTER TABLE users ADD COLUMN generation_custom_llm_id INTEGER REFERENCES user_custom_llms(id) ON DELETE SET NULL"))
-            if "chapters" in table_names and "deleted_at" not in {c["name"] for c in insp.get_columns("chapters")}:
-                conn.execute(text("ALTER TABLE chapters ADD COLUMN deleted_at DATETIME"))
+            if "chapters" in table_names:
+                chapter_cols = {c["name"] for c in insp.get_columns("chapters")}
+                if "deleted_at" not in chapter_cols:
+                    conn.execute(text("ALTER TABLE chapters ADD COLUMN deleted_at DATETIME"))
+                if "volume" not in chapter_cols:
+                    conn.execute(text("ALTER TABLE chapters ADD COLUMN volume VARCHAR(120) NOT NULL DEFAULT ''"))
+                if "needs_revision" not in chapter_cols:
+                    conn.execute(text("ALTER TABLE chapters ADD COLUMN needs_revision BOOLEAN NOT NULL DEFAULT 0"))
             if "background_tasks" in table_names:
                 task_columns = {c["name"] for c in insp.get_columns("background_tasks")}
                 if "request_json" not in task_columns:

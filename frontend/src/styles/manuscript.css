@@ -1,0 +1,52 @@
+.manuscript-export { display: grid; grid-template-columns: minmax(195px, .8fr) minmax(0, 1.5fr); gap: 28px; padding-block: 12px; }
+.manuscript-fields { display: grid; align-content: start; gap: 16px; min-width: 0; }
+.manuscript-fields fieldset { padding: 0; margin: 0; border: 0; min-width: 0; }
+.manuscript-fields legend, .manuscript-fields label { font: 500 14px/1.6 var(--font-ui); color: var(--ink-soft); }
+.manuscript-fields legend, .manuscript-fields label > :is(.input,.textarea) { margin-block: 5px; }
+.manuscript-fields label > :is(.input,.textarea) { display: block; width: 100%; }
+.ms-switch { display: inline-flex; gap: 2px; border: 1px solid var(--border); border-radius: 8px; padding: 2px; background: var(--bg-hover); }
+.ms-switch button, .ms-links button, .chapter-volume { border: none; background: transparent; color: var(--muted); cursor: pointer; font: inherit; }
+.ms-switch button { border-radius: 6px; padding: 5px 12px; }
+.ms-switch button[aria-pressed=true] { background: var(--bg); color: var(--ink); box-shadow: 0 1px 3px #0002; font-weight: 600; }
+.ms-links { display: flex; flex-wrap: wrap; gap: 15px; }
+.ms-links button { padding: 4px 0; text-decoration: underline; text-underline-offset: 3px; color: var(--ink-soft); }
+.ms-chapter-picks { display: grid; max-height: 150px; overflow: auto; }
+.ms-proof { background: var(--bg); color: var(--ink); border: 1px solid var(--border); border-radius: 8px; min-width: 0; overflow: hidden; }
+.ms-proof header { display: flex; justify-content: space-between; padding: 10px 16px; border-bottom: 1px solid var(--border); font-size: 13px; }
+.ms-proof header span, .ms-notes-list small, .chapter-flag-filter { color: var(--muted); }
+.ms-proof pre, .ms-proof > p { padding: 16px; margin: 0; }
+.ms-proof pre { font: 16px/1.85 var(--font-serif); white-space: pre-wrap; overflow-wrap: anywhere; overflow: auto; height: min(41dvh, 385px); }
+.ms-proof iframe { border: none; width: 100%; height: min(48dvh, 440px); display: block; }
+.chapter-volume { display: block; width: 100%; text-align: start; padding: 8px 4px; font-size: 13px; font-weight: 600; color: var(--ink-soft); overflow-wrap: anywhere; }
+.chapter-organize { padding: 4px 8px; margin-left: auto; }
+.chapter-flag-filter { display: flex; align-items: center; gap: 6px; padding: 4px 8px; font-size: 12px; }
+.chapter-flag { font-size: inherit; color: var(--ink-soft); }
+.write-left-inner .chapter-notes { margin-top: auto; }
+.write-left-inner .chapter-trash-button { margin-top: 0; }
+.manuscript-fields blockquote,.ms-notes-list blockquote { margin: 5px 0; padding-inline-start: 12px; border-inline-start: 2px solid var(--accent); white-space: pre-wrap; font: 16px/1.7 var(--font-serif); max-height: 22dvh; overflow: auto; }
+.ms-notes-list,.ms-conflict-body { max-height: 55dvh; overflow: auto; }
+.ms-notes-list article,.ms-conflict-body section { border-bottom: 1px solid var(--border-soft); padding: 12px 0; }
+.ms-notes-list article p,.ms-conflict-body label p { white-space: pre-wrap; overflow-wrap: anywhere; }
+.ms-conflict-body label { display: block; }
+.ms-merge-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.ms-merge-pair label { padding: 10px; border: 1px solid var(--border); border-radius: 6px; font-size: 13px; cursor: pointer; }
+.ms-merge-pair label:has(:checked) { border-color: var(--accent); }
+.ms-merge-pair p { font: 16px/1.75 var(--font-serif); margin: 5px 0; }
+.ms-conflict-body details { padding: 12px 0; }
+.ms-conflict-body textarea { width: 100%; margin: 8px 0; }
+.dashboard-layout .library-item__eyebrow[hidden] { display: none; }
+.dashboard-layout .library-items--list .library-item.ant-card .ant-card-body { grid-template-columns: minmax(0,1fr) auto; }
+.dashboard-layout .library-items--list .library-item__eyebrow { display: none; }
+.library-title-genre { display: none; }
+.dashboard-layout .library-items--list .library-title-genre { display: block; font: 12px/1.6 var(--font-ui); color: var(--muted); }
+@media (max-width: 600px) {
+  .manuscript-dialog .ant-modal-container { padding: 20px; }
+  .write-shell .write-selection-float { left: 50% !important; width: max-content; max-width: calc(100vw - 16px); }
+  .ms-proof header { gap: 10px; align-items: center; }
+  .manuscript-export { display: flex; flex-direction: column; gap: 15px; max-height: 65dvh; overflow: auto; }
+  .ms-proof { flex-shrink: 0; }
+  .ms-proof pre { height: 180px; }
+  .ms-merge-pair { grid-template-columns: 1fr; }
+  .ms-switch button, .ms-links button, .chapter-volume, .chapter-organize { min-height: 44px; }
+  .dashboard-layout .library-items--list .library-item.ant-card .ant-card-body { grid-template-columns: 1fr; }
+}

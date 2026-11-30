@@ -262,7 +262,10 @@ def export_novel_pdf(
     else:
         chapters = list(rows)
     try:
-        raw = build_novel_pdf_bytes(novel, chapters)
+        raw = build_novel_pdf_bytes(
+            novel, chapters, include_background=body.include_background, language=body.language,
+            chapter_numbers={chapter.id: number for number, chapter in enumerate(rows, start=1)},
+        )
     except Exception as e:
         log.exception("novel pdf export failed novel_id=%s", novel_id)
         raise HTTPException(

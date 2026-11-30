@@ -1,6 +1,6 @@
 import { useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Modal } from "antd";
-import { apiErrorMessage, fetchCharacters, fetchMemos } from "@/api/client";
+import { apiErrorMessage, fetchCharacters, fetchMemos, fetchChapters } from "@/api/client";
 import { useI18n } from "@/i18n";
 import type { Chapter, Character, Memo } from "@/types";
 import { normalizeBodyParagraphIndent } from "@/utils/bodyParagraphIndent";
@@ -26,13 +26,14 @@ function findMatches(sources: Source[], query: string, limit: number): Match[] {
   return hits;
 }
 
-export default function BookSearch({ novelId, chapters, activeChapter, onClose, onJump }: {
-  novelId: number; chapters: Chapter[]; activeChapter: { id: number | null; title: string; content: string }; onClose: () => void;
+export default function BookSearch({ novelId, activeChapter, onClose, onJump }: {
+  novelId: number; activeChapter: { id: number | null; title: string; content: string }; onClose: () => void;
   onJump: (chapterId: number, start: number, end: number) => void;
 }) {
   const { t } = useI18n();
   const [query, setQuery] = useState("");
   const deferred = useDeferredValue(query);
+  const [chapters, setChapters] = useState<Chapter[]>([]);
   const [people, setPeople] = useState<Character[]>([]);
   const [notes, setNotes] = useState<Memo[]>([]);
   const [error, setError] = useState("");
@@ -50,8 +51,8 @@ export default function BookSearch({ novelId, chapters, activeChapter, onClose, 
   useEffect(() => {
     let live = true;
     setLoading(true); setError("");
-    Promise.all([fetchCharacters(novelId), fetchMemos(novelId)]).then(([p, n]) => {
-      if (live) { setPeople(p); setNotes(n); }
+    Promise.all([fetchCharacters(novelId), fetchMemos(novelId), fetchChapters(novelId)]).then(([p, n, c]) => {
+      if (live) { setPeople(p); setNotes(n); setChapters(c); }
     }).catch(e => { if (live) setError(apiErrorMessage(e)); }).finally(() => { if (live) setLoading(false); });
     return () => { live = false; };
   }, [novelId, retry]);

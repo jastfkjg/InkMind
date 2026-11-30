@@ -48,6 +48,7 @@ def create_chapter_version(
     title: str | None = None,
     summary: str | None = None,
     content: str | None = None,
+    commit: bool = True,
 ) -> ChapterVersion:
     version_number = get_next_version_number(db, chapter.id)
     
@@ -62,8 +63,11 @@ def create_chapter_version(
     
     db.add(version)
     _enforce_version_limit(db, chapter.id)
-    db.commit()
-    db.refresh(version)
+    if commit:
+        db.commit()
+        db.refresh(version)
+    else:
+        db.flush()
     return version
 
 
@@ -71,10 +75,11 @@ def save_version_before_change(
     db: Session,
     chapter: Chapter,
     change_type: VersionChangeType,
+    *, commit: bool = True,
 ) -> ChapterVersion | None:
     if not chapter.content and not chapter.title and not chapter.summary:
         return None
-    return create_chapter_version(db, chapter, change_type)
+    return create_chapter_version(db, chapter, change_type, commit=commit)
 
 
 def get_chapter_versions(
@@ -241,7 +246,7 @@ def rollback_to_version(
         return None
     
     if save_current:
-        create_chapter_version(db, chapter, "rollback")
+        create_chapter_version(db, chapter, "rollback", commit=False)
     
     chapter.title = target_version.title
     chapter.summary = target_version.summary

@@ -98,6 +98,9 @@ createServer(async (req, res) => {
   const currentChapters = chapterStore.get(novelId) || [];
   const route = path.replace(/^\/novels\/\d+/, '/novels/current');
   if (route === '/novels/current') { if (req.method === 'PATCH') { if (failSaves) { json({ detail: '测试网络错误：请重试' }, 503); return; } Object.assign(currentNovel, body); } if (req.method === 'DELETE') { novels.splice(novels.indexOf(currentNovel), 1); chapterStore.delete(novelId); json({}); return; } json(currentNovel); return; }
+  if (route === '/novels/current/chapters/directory') {
+    json(currentChapters.map(({ id, title, sort_order }) => ({ id, title, sort_order, volume: '', needs_revision: false }))); return;
+  }
   if (route === '/novels/current/chapters') {
     if (req.method === 'POST') { const ch = { ...makeChapter(Math.max(novelId * 10, ...currentChapters.map(c => c.id)) + 1, body.title || '', body.content || ''), novel_id: novelId, summary: body.summary || '' }; currentChapters.push(ch); json(ch); return; }
     json(currentChapters); return;

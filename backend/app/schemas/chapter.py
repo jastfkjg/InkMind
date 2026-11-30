@@ -13,7 +13,43 @@ def _utc_dt(v: datetime) -> datetime:
     return v
 
 
-class ChapterOut(BaseModel):
+class ChapterEntry(BaseModel):
+    id: int
+    title: str
+    sort_order: int
+    volume: str = ""
+    needs_revision: bool = False
+    model_config = {"from_attributes": True}
+
+
+class ChapterPlacement(BaseModel):
+    volume: str = Field(default="", max_length=120)
+    needs_revision: bool = False
+    relative_to: int | None = None
+    side: Literal["before", "after"] = "after"
+
+
+class AnnotationCreate(BaseModel):
+    quote: str = Field(min_length=1)
+    start: int = Field(ge=0)
+    prefix: str = Field(default="", max_length=160)
+    suffix: str = Field(default="", max_length=160)
+    note: str = Field(min_length=1, max_length=4000)
+
+
+class AnnotationOut(AnnotationCreate):
+    id: int
+    chapter_id: int
+    resolved: bool
+    model_config = {"from_attributes": True}
+
+
+class AnnotationState(BaseModel):
+    resolved: bool
+
+
+class ChapterOut(ChapterEntry):
+    revision: str = ""
     id: int
     novel_id: int
     title: str
@@ -50,6 +86,7 @@ class ChapterCreate(BaseModel):
 
 
 class ChapterUpdate(BaseModel):
+    expected_revision: str | None = None
     title: str | None = Field(default=None, max_length=512)
     summary: str | None = None
     content: str | None = None
@@ -201,6 +238,7 @@ class ChapterVersionDiffOut(BaseModel):
 
 
 class ChapterRollbackIn(BaseModel):
+    expected_revision: str | None = None
     version_id: int = Field(..., description="要回滚到的版本ID")
     save_current: bool = Field(
         default=True,
@@ -223,6 +261,7 @@ class ChapterPreviewOut(BaseModel):
 
 
 class ChapterConfirmIn(BaseModel):
+    expected_revision: str | None = None
     chapter_id: int | None = Field(
         default=None,
         description="若提供则写入该章节；否则新建一章",

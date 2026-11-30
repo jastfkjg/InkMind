@@ -8,6 +8,7 @@ interface SelectionFloatMenuProps {
   busy: boolean;
   onRunAi: (mode: SelectionAiMode) => void;
   onAddToMemo: () => void;
+  onAnnotate: () => void;
 }
 
 function SelectionFloatMenu({
@@ -15,7 +16,7 @@ function SelectionFloatMenu({
   left,
   busy,
   onRunAi,
-  onAddToMemo,
+  onAddToMemo, onAnnotate,
 }: SelectionFloatMenuProps) {
   const { t } = useI18n();
 
@@ -26,6 +27,7 @@ function SelectionFloatMenu({
       aria-label={t("write_selection_ai_aria")}
       style={{ top, left }}
     >
+      <button type="button" className="write-selection-float__item" disabled={busy} onMouseDown={e => e.preventDefault()} onClick={onAnnotate}>{t("ms_add_note")}</button>
       <span className="write-selection-float__label">AI</span>
       <button type="button" className="write-selection-float__item" disabled={busy} onMouseDown={(e) => e.preventDefault()} onClick={() => void onRunAi("rewrite")}>
         {t("write_selection_rewrite")}

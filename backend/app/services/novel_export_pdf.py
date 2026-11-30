@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import logging
 import re
-from datetime import datetime
 from pathlib import Path
 
 import fpdf as fpdf_pkg
@@ -70,7 +69,10 @@ def _ascii_safe_for_core_font(text: str) -> str:
     return text.encode("latin-1", errors="replace").decode("latin-1")
 
 
-def build_novel_pdf_bytes(novel: Novel, chapters: list[Chapter]) -> bytes:
+def build_novel_pdf_bytes(
+    novel: Novel, chapters: list[Chapter], *, include_background: bool = False,
+    language: str = "zh", chapter_numbers: dict[int, int] | None = None,
+) -> bytes:
     pdf = FPDF()
     pdf.set_auto_page_break(auto=True, margin=14)
 
@@ -106,7 +108,7 @@ def build_novel_pdf_bytes(novel: Novel, chapters: list[Chapter]) -> bytes:
         )
 
     pdf.add_page()
-    title = (novel.title or "").strip() or "未命名"
+    title = (novel.title or "").strip() or ("未命名" if language == "zh" else "Untitled")
     set_sz(18)
     pdf.multi_cell(
         text_w(),
@@ -119,28 +121,23 @@ def build_novel_pdf_bytes(novel: Novel, chapters: list[Chapter]) -> bytes:
     )
     pdf.ln(2)
 
-    meta: list[str] = []
-    if novel.genre and str(novel.genre).strip():
-        meta.append(f"类型：{str(novel.genre).strip()}")
-    meta.append(f"导出时间：{datetime.now().strftime('%Y-%m-%d %H:%M')}")
-    add_wrapped("  ·  ".join(meta), size=10, line_mm=4.5)
-
-    bg = (novel.background or "").strip()
+    bg = (novel.background or "").strip() if include_background else ""
     if bg:
         pdf.ln(4)
         set_sz(13)
-        pdf.cell(text_w(), 8, out_text("作品背景"), new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+        pdf.cell(text_w(), 8, out_text("作品背景" if language == "zh" else "Story background"), new_x=XPos.LMARGIN, new_y=YPos.NEXT)
         add_wrapped(bg, size=11)
 
     if not chapters:
         pdf.ln(6)
-        add_wrapped("（暂无章节）", size=11)
+        add_wrapped("（暂无章节）" if language == "zh" else "(No chapters)", size=11)
         return _normalize_pdf_buffer(pdf.output())
 
     for i, ch in enumerate(chapters):
         if i > 0:
             pdf.add_page()
-        ch_title = (ch.title or "").strip() or f"第 {i + 1} 章"
+        number = chapter_numbers[ch.id] if chapter_numbers is not None else i + 1
+        ch_title = (ch.title or "").strip() or (f"第 {number} 章" if language == "zh" else f"Chapter {number}")
         set_sz(15)
         pdf.multi_cell(
             text_w(),

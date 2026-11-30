@@ -1,6 +1,6 @@
 export type EditorSnapshot = { title: string; summary: string; content: string };
 export type WritingPosition = { chapterId: number; start: number; end: number; scrollTop: number };
-export type WritingDraft = EditorSnapshot & { chapterId: number; savedAt: number };
+export type WritingDraft = EditorSnapshot & { chapterId: number; savedAt: number; revision?: string };
 
 export function sameSnapshot(a: EditorSnapshot, b: EditorSnapshot): boolean {
   return a.title === b.title && a.summary === b.summary && a.content === b.content;

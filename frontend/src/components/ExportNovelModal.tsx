@@ -1,237 +1,76 @@
 import { useEffect, useMemo, useState } from "react";
+import { Modal } from "antd";
 import { apiErrorMessage, exportNovelPdfBlob, fetchChapters, fetchNovel } from "@/api/client";
 import type { Chapter, Novel } from "@/types";
-import {
-  buildExportMarkdown,
-  buildExportPlainText,
-  chaptersForScope,
-  downloadPdfBlob,
-  downloadTextFile,
-  safeExportBaseName,
-  sortChaptersForExport,
-  type ExportFormat,
-} from "@/utils/exportNovel";
+import { buildExportMarkdown, buildExportPlainText, downloadPdfBlob, downloadTextFile, safeExportBaseName, sortChaptersForExport, type ExportFormat } from "@/utils/exportNovel";
 import { useI18n } from "@/i18n";
+import "@/styles/manuscript.css";
 
-type Props = {
-  novel: Novel;
-  onClose: () => void;
-};
-
-export default function ExportNovelModal({ novel, onClose }: Props) {
-  const { t } = useI18n();
-  const [loading, setLoading] = useState(true);
-  const [novelFull, setNovelFull] = useState<Novel>(novel);
+export default function ExportNovelModal({ novel, onClose }: { novel: Novel; onClose: () => void }) {
+  const { t, language } = useI18n();
+  const [work, setWork] = useState(novel);
   const [chapters, setChapters] = useState<Chapter[]>([]);
-  const [err, setErr] = useState("");
-  const [scope, setScope] = useState<"all" | "partial">("all");
-  const [selected, setSelected] = useState<Set<number>>(new Set());
+  const [picked, setPicked] = useState<Set<number>>(new Set());
+  const [partial, setPartial] = useState(false);
+  const [author, setAuthor] = useState(false);
+  const [background, setBackground] = useState(true);
   const [format, setFormat] = useState<ExportFormat>("txt");
-  const [busy, setBusy] = useState(false);
-
+  const [ready, setReady] = useState(false);
+  const [error, setError] = useState("");
+  const [retry, setRetry] = useState(0);
+  const [pdf, setPdf] = useState<{ key: string; blob: Blob; url: string } | null>(null);
+  const [pdfError, setPdfError] = useState("");
+  const [pdfRetry, setPdfRetry] = useState(0);
   useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      setErr("");
-      setLoading(true);
-      try {
-        const [n, chs] = await Promise.all([fetchNovel(novel.id), fetchChapters(novel.id)]);
-        if (cancelled) return;
-        setNovelFull(n);
-        const sorted = sortChaptersForExport(chs);
-        setChapters(sorted);
-        setSelected(new Set(sorted.map((c) => c.id)));
-      } catch (e) {
-        if (!cancelled) setErr(apiErrorMessage(e));
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [novel.id]);
-
-  const exportList = useMemo(
-    () => chaptersForScope(chapters, scope, selected),
-    [chapters, scope, selected]
-  );
-
-  const canPartial = scope === "partial" && selected.size > 0;
-
-  const canExport = !loading && !err && (scope === "all" || canPartial);
-
-  function toggleId(id: number) {
-    setSelected((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  }
-
-  function selectAllChapters() {
-    setSelected(new Set(chapters.map((c) => c.id)));
-  }
-
-  function clearChapterSelection() {
-    setSelected(new Set());
-  }
-
-  async function onExport() {
-    if (!canExport || busy) return;
-    setBusy(true);
-    setErr("");
-    const base = safeExportBaseName(novelFull.title);
-    try {
-      if (format === "pdf") {
-        const chapterIds = scope === "all" ? null : Array.from(selected);
-        const blob = await exportNovelPdfBlob(novelFull.id, chapterIds);
-        downloadPdfBlob(blob, `${base}.pdf`);
-      } else {
-        const text =
-          format === "md"
-            ? buildExportMarkdown(novelFull, exportList)
-            : buildExportPlainText(novelFull, exportList);
-        const ext = format === "md" ? ".md" : ".txt";
-        const mime = format === "md" ? "text/markdown" : "text/plain";
-        downloadTextFile(text, `${base}${ext}`, mime);
-      }
-      onClose();
-    } catch (e) {
-      setErr(apiErrorMessage(e));
-    } finally {
-      setBusy(false);
+    let live = true;
+    setError("");
+    Promise.all([fetchNovel(novel.id), fetchChapters(novel.id)]).then(([n, rows]) => {
+      if (!live) return;
+      setWork(n); setChapters(sortChaptersForExport(rows)); setPicked(new Set(rows.map(r => r.id))); setReady(true);
+    }).catch(e => { if (live) setError(apiErrorMessage(e)); });
+    return () => { live = false; };
+  }, [novel.id, retry]);
+  const list = useMemo(() => partial ? chapters.filter(c => picked.has(c.id)) : chapters, [partial, chapters, picked]);
+  const chapterNumbers = useMemo(() => new Map(chapters.map((chapter, index) => [chapter.id, index + 1])), [chapters]);
+  const includeBackground = author && background && Boolean(work.background.trim());
+  const text = useMemo(() => (format === "md" ? buildExportMarkdown : buildExportPlainText)(work, list, { includeBackground, language, chapterNumbers }), [format, work, list, includeBackground, language, chapterNumbers]);
+  const pdfKey = JSON.stringify([work.id, list.map(c => c.id), includeBackground, language]);
+  useEffect(() => {
+    let live = true;
+    let url: string | undefined;
+    setPdf(null); setPdfError("");
+    if (format === "pdf" && ready && list.length) {
+      exportNovelPdfBlob(work.id, list.map(c => c.id), includeBackground, language).then(blob => {
+        if (!live) return;
+        url = URL.createObjectURL(blob); setPdf({ key: pdfKey, blob, url });
+      }).catch(e => { if (live) setPdfError(apiErrorMessage(e)); });
     }
+    return () => { live = false; if (url) URL.revokeObjectURL(url); };
+  }, [format, ready, pdfKey, pdfRetry]);
+  const actualPdf = pdf?.key === pdfKey ? pdf : null;
+  function download() {
+    const name = safeExportBaseName(work.title) + "." + format;
+    if (format === "pdf") { if (!actualPdf) return; downloadPdfBlob(actualPdf.blob, name); }
+    else downloadTextFile(text, name, format === "md" ? "text/markdown;charset=utf-8" : "text/plain;charset=utf-8");
+    onClose();
   }
-
-  return (
-    <div
-      className="export-modal-backdrop"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="export-modal-title"
-      onClick={onClose}
-    >
-      <div className="export-modal-panel" onClick={(e) => e.stopPropagation()}>
-        <div className="export-modal-head">
-          <h2 id="export-modal-title" style={{ margin: 0, fontFamily: "var(--font-serif)", fontSize: "1.2rem" }}>
-            {t("exportmodal_title")}
-          </h2>
-          <button type="button" className="btn btn-ghost" style={{ fontSize: "0.85rem" }} onClick={onClose}>
-            {t("exportmodal_close")}
-          </button>
-        </div>
-        <div className="export-modal-body">
-          <p className="muted" style={{ margin: "0 0 1rem", fontSize: "0.9rem" }}>
-            《{novelFull.title || t("exportmodal_untitled")}》
-          </p>
-          <p className="hint" style={{ margin: "0 0 1rem", fontSize: "0.82rem" }}>
-            {t("exportmodal_content_hint")}
-          </p>
-
-          {err ? <p className="form-error">{err}</p> : null}
-
-          {loading ? (
-            <p className="muted" style={{ margin: 0 }}>
-              {t("exportmodal_loading_chapters")}
-            </p>
-          ) : (
-            <>
-              <fieldset className="export-modal-fieldset">
-                <legend>{t("exportmodal_scope")}</legend>
-                <label className="export-modal-radio">
-                  <input
-                    type="radio"
-                    name="export-scope"
-                    checked={scope === "all"}
-                    onChange={() => setScope("all")}
-                  />
-                  {t("exportmodal_scope_all")}
-                </label>
-                <label className="export-modal-radio">
-                  <input
-                    type="radio"
-                    name="export-scope"
-                    checked={scope === "partial"}
-                    onChange={() => setScope("partial")}
-                  />
-                  {t("exportmodal_scope_partial")}
-                </label>
-              </fieldset>
-
-              {scope === "partial" ? (
-                <div className="export-modal-chapters">
-                  <div className="export-modal-chapter-actions">
-                    <button type="button" className="btn btn-ghost" style={{ fontSize: "0.8rem" }} onClick={selectAllChapters}>
-                      {t("exportmodal_select_all")}
-                    </button>
-                    <button type="button" className="btn btn-ghost" style={{ fontSize: "0.8rem" }} onClick={clearChapterSelection}>
-                      {t("exportmodal_select_none")}
-                    </button>
-                  </div>
-                  <div className="export-modal-chapter-list" role="group" aria-label={t("exportmodal_chapter_list")}>
-                    {chapters.length === 0 ? (
-                      <p className="muted" style={{ margin: 0 }}>
-                        {t("exportmodal_no_chapters")}
-                      </p>
-                    ) : (
-                      chapters.map((c, i) => (
-                        <label key={c.id} className="export-modal-check">
-                          <input
-                            type="checkbox"
-                            checked={selected.has(c.id)}
-                            onChange={() => toggleId(c.id)}
-                          />
-                          <span>
-                            {c.title?.trim() || t("exportmodal_chapter_num").replace("{n}", String(i + 1))}
-                            <span className="muted" style={{ fontSize: "0.8rem", marginLeft: "0.35rem" }}>
-                              #{c.sort_order}
-                            </span>
-                          </span>
-                        </label>
-                      ))
-                    )}
-                  </div>
-                  {scope === "partial" && selected.size === 0 ? (
-                    <p className="form-error" style={{ margin: "0.5rem 0 0", fontSize: "0.85rem" }}>
-                      {t("exportmodal_select_at_least_one")}
-                    </p>
-                  ) : null}
-                </div>
-              ) : null}
-
-              <div className="field" style={{ marginTop: "1rem" }}>
-                <label htmlFor="export-format">{t("exportmodal_format")}</label>
-                <select
-                  id="export-format"
-                  className="input"
-                  value={format}
-                  onChange={(e) => setFormat(e.target.value as ExportFormat)}
-                >
-                  <option value="txt">TXT</option>
-                  <option value="md">Markdown</option>
-                  <option value="pdf">PDF</option>
-                </select>
-              </div>
-
-              {format === "pdf" ? (
-                <p className="hint" style={{ margin: "0.75rem 0 0", fontSize: "0.85rem" }}>
-                  {t("exportmodal_pdf_note")}
-                </p>
-              ) : null}
-            </>
-          )}
-        </div>
-        <div className="export-modal-foot">
-          <button type="button" className="btn btn-ghost" disabled={busy} onClick={onClose}>
-            {t("exportmodal_cancel")}
-          </button>
-          <button type="button" className="btn btn-primary" disabled={!canExport || busy} onClick={() => void onExport()}>
-            {busy ? t("exportmodal_generating") : t("exportmodal_download")}
-          </button>
-        </div>
+  return <Modal open className="manuscript-dialog" title={t("exportmodal_title")} width={820} onCancel={onClose} footer={<>
+    <button className="btn btn-ghost" onClick={onClose}>{t("exportmodal_close")}</button>{" "}
+    <button className="btn btn-primary" disabled={!ready || !list.length || (format === "pdf" && !actualPdf)} onClick={download}>{t("exportmodal_download")}</button>
+  </>}>
+    {error ? <p role="alert">{error} <button className="btn btn-ghost" onClick={() => setRetry(v => v + 1)}>{t("management_retry")}</button></p>
+      : !ready ? <p role="status">{t("exportmodal_loading_chapters")}</p> : <div className="manuscript-export">
+      <div className="manuscript-fields">
+        <fieldset><legend>{t("ms_edition")}</legend><div className="ms-switch">{[false, true].map(v => <button key={String(v)} aria-pressed={v === author} onClick={() => setAuthor(v)}>{t(v ? "ms_author" : "ms_reader")}</button>)}</div></fieldset>
+        {author && <label><input type="checkbox" checked={background} disabled={!work.background.trim()} onChange={e => setBackground(e.target.checked)} /> {t("ms_include_background")}</label>}
+        <fieldset><legend>{t("exportmodal_scope")}</legend><div className="ms-switch">{[false, true].map(v => <button key={String(v)} aria-pressed={v === partial} onClick={() => setPartial(v)}>{t(v ? "exportmodal_scope_partial" : "ms_entire")}</button>)}</div></fieldset>
+        {partial && <div><div className="ms-links"><button onClick={() => setPicked(new Set(chapters.map(c => c.id)))}>{t("exportmodal_select_all")}</button><button onClick={() => setPicked(new Set())}>{t("exportmodal_select_none")}</button></div>
+          <div className="ms-chapter-picks">{chapters.map((c, i) => <label key={c.id}><input type="checkbox" checked={picked.has(c.id)} onChange={() => setPicked(current => { const next = new Set(current); if (next.has(c.id)) next.delete(c.id); else next.add(c.id); return next; })} /> {i + 1} · {c.title || t("write_untitled_chapter")}</label>)}</div></div>}
+        <label>{t("exportmodal_format")}<select className="input" aria-label={t("exportmodal_format")} value={format} onChange={e => setFormat(e.target.value as ExportFormat)}><option value="txt">TXT</option><option value="md">Markdown</option><option value="pdf">PDF</option></select></label>
       </div>
-    </div>
-  );
+      <section className="ms-proof"><header><strong>{t("ms_preview")}</strong><span>{t("ms_chapters").replace("{n}", String(list.length))}</span></header>
+        {!list.length ? <p>{t("exportmodal_select_at_least_one")}</p> : format !== "pdf" ? <pre tabIndex={0}>{text}</pre>
+          : actualPdf ? <iframe title={t("ms_preview")} src={actualPdf.url + "#page=1&toolbar=0"} /> : pdfError ? <p role="alert">{pdfError} <button className="btn btn-ghost" onClick={() => setPdfRetry(n => n + 1)}>{t("management_retry")}</button></p> : <p role="status">{t("exportmodal_generating")}</p>}
+      </section></div>}
+  </Modal>;
 }

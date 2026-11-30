@@ -59,6 +59,21 @@ export default function Dashboard() {
   const [novels, setNovels] = useState<NovelListItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState("");
+  const [rename, setRename] = useState<NovelListItem | null>(null);
+  const [bookTitle, setBookTitle] = useState("");
+  const [renameError, setRenameError] = useState("");
+  const [renaming, setRenaming] = useState(false);
+  async function saveName() {
+    if (!rename || renaming) return;
+    if (!bookTitle.trim()) { setRenameError(t("ms_rename_error")); return; }
+    setRenaming(true);
+    try {
+      const updated = await updateNovel(rename.id, { title: bookTitle.trim() });
+      setNovels(rows => rows.map(row => row.id === updated.id ? { ...row, ...updated } : row));
+      setRename(null);
+    } catch (e) { setRenameError(apiErrorMessage(e)); }
+    finally { setRenaming(false); }
+  }
   const [creating, setCreating] = useState(false);
   const [organizing, setOrganizing] = useState<Set<number>>(new Set());
   const [scope, setScope] = useState<"active" | "archived">("active");
@@ -219,13 +234,14 @@ export default function Dashboard() {
                 const edited = novel.last_edited_at || novel.updated_at;
                 return (
                   <Card key={novel.id} className="library-item" size="small">
-                    <div className="library-item__eyebrow">
-                      <span>{novel.genre || t("library_genre_unset")}</span>
+                    <div className="library-item__eyebrow" hidden={!novel.genre && !novel.is_pinned}>
+                      {novel.genre && <span>{novel.genre}</span>}
                       {novel.is_pinned && <Tooltip title={t("library_pinned")}><PushpinFilled role="img" aria-label={t("library_pinned")} className="library-item__pin" /></Tooltip>}
                     </div>
                     <div className="library-item__main">
                       <div className="library-item__title">
                         <Link to={entry} title={novel.title || t("dashboard_untitled")}>{novel.title || t("dashboard_untitled")}</Link>
+                        {(novel.genre || novel.is_pinned) && <small className="library-title-genre">{novel.is_pinned && <PushpinFilled aria-label={t("library_pinned")} />} {novel.genre}</small>}
                       </div>
                       <p className="library-item__description">{novel.background?.trim() || t("library_description_empty")}</p>
                       <div className="library-item__progress">
@@ -240,6 +256,7 @@ export default function Dashboard() {
                       <Tooltip title={new Date(edited).toLocaleString(language)}><time dateTime={edited}>{relativeEditTime(edited, language)}</time></Tooltip>
                       <Link to={entry} className="library-continue">{t(novel.chapter_count ? "dashboard_write" : "library_start_writing")}<ArrowRightOutlined aria-hidden="true" /></Link>
                       <Dropdown trigger={["click"]} menu={{ items: [
+                        { key: "rename", icon: <EditOutlined />, label: t("ms_rename"), onClick: () => { setRename(novel); setBookTitle(novel.title); setRenameError(""); } },
                         { key: "pin", icon: novel.is_pinned ? <PushpinFilled /> : <PushpinOutlined />, label: t(novel.is_pinned ? "library_unpin" : "library_pin"), disabled: organizing.has(novel.id), onClick: () => organize(novel, { is_pinned: !novel.is_pinned }) },
                         { key: "archive", icon: novel.is_archived ? <UndoOutlined /> : <InboxOutlined />, label: t(novel.is_archived ? "library_restore" : "library_archive"), disabled: organizing.has(novel.id), onClick: () => organize(novel, { is_archived: !novel.is_archived }) },
                         { type: "divider" },
@@ -257,6 +274,11 @@ export default function Dashboard() {
           )}
         </Spin>
       </Content>
+      <Modal open={Boolean(rename)} title={t("ms_rename")} okText={t("ms_save")} cancelText={t("common_cancel")} confirmLoading={renaming} onOk={saveName} onCancel={() => { if (!renaming) setRename(null); }} afterOpenChange={open => { if (open) document.getElementById("library-rename")?.focus(); }}>
+        <label htmlFor="library-rename">{t("novel_title")}</label>
+        <Input id="library-rename" maxLength={512} value={bookTitle} onChange={e => { setBookTitle(e.target.value); setRenameError(""); }} onPressEnter={saveName} />
+        {renameError && <p role="alert">{renameError}</p>}
+      </Modal>
       {exportNovel && <ExportNovelModal novel={exportNovel} onClose={() => setExportNovel(null)} />}
     </Layout>
   );

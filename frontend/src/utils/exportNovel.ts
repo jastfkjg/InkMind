@@ -27,61 +27,55 @@ export function chaptersForScope(
   return sorted.filter((c) => selectedIds.has(c.id));
 }
 
-function formatMetaLine(novel: Novel): string {
-  const parts: string[] = [];
-  if (novel.genre?.trim()) parts.push(`类型：${novel.genre.trim()}`);
-  parts.push(`导出时间：${new Date().toLocaleString()}`);
-  return parts.join("  ·  ");
+type ManuscriptOptions = { includeBackground?: boolean; language?: string; chapterNumbers?: ReadonlyMap<number, number> };
+
+function chapterHeading(chapter: Chapter, index: number, options: ManuscriptOptions) {
+  const number = options.chapterNumbers?.get(chapter.id) ?? index + 1;
+  return chapter.title?.trim() || (options.language === "en" ? `Chapter ${number}` : `第 ${number} 章`);
 }
 
-export function buildExportPlainText(novel: Novel, list: Chapter[]): string {
+export function buildExportPlainText(novel: Novel, list: Chapter[], options: ManuscriptOptions = {}): string {
   const lines: string[] = [];
-  const title = novel.title?.trim() || "未命名";
-  lines.push(`《${title}》`);
-  lines.push(formatMetaLine(novel));
+  const title = novel.title?.trim() || (options.language === "en" ? "Untitled" : "未命名");
+  lines.push(options.language === "en" ? title : `《${title}》`);
   lines.push("");
-  const bg = novel.background?.trim();
+  const bg = options.includeBackground && novel.background?.trim();
   if (bg) {
-    lines.push("—— 作品背景 ——");
+    lines.push(options.language === "en" ? "Story background" : "—— 作品背景 ——");
     lines.push(bg);
     lines.push("");
   }
   if (list.length === 0) {
-    lines.push("（暂无章节）");
+    lines.push(options.language === "en" ? "(No chapters)" : "（暂无章节）");
     return lines.join("\n");
   }
   list.forEach((ch, i) => {
-    lines.push(`${"=".repeat(32)}`);
-    const chTitle = ch.title?.trim() || `第 ${i + 1} 章`;
-    lines.push(`「${chTitle}」`);
+    const chTitle = chapterHeading(ch, i, options);
+    lines.push(chTitle, "");
     lines.push((ch.content || "").trimEnd());
     lines.push("");
   });
   return lines.join("\n").trimEnd() + "\n";
 }
 
-export function buildExportMarkdown(novel: Novel, list: Chapter[]): string {
-  const title = novel.title?.trim() || "未命名";
+export function buildExportMarkdown(novel: Novel, list: Chapter[], options: ManuscriptOptions = {}): string {
+  const title = novel.title?.trim() || (options.language === "en" ? "Untitled" : "未命名");
   const parts: string[] = [];
-  parts.push(`# 《${title}》`);
+  parts.push(options.language === "en" ? `# ${title}` : `# 《${title}》`);
   parts.push("");
-  parts.push(`*${formatMetaLine(novel)}*`);
-  parts.push("");
-  const bg = novel.background?.trim();
+  const bg = options.includeBackground && novel.background?.trim();
   if (bg) {
-    parts.push("## 作品背景");
+    parts.push(options.language === "en" ? "## Story background" : "## 作品背景");
     parts.push("");
     parts.push(bg);
     parts.push("");
   }
   if (list.length === 0) {
-    parts.push("*（暂无章节）*");
+    parts.push(options.language === "en" ? "*(No chapters)*" : "*（暂无章节）*");
     return parts.join("\n");
   }
   list.forEach((ch, i) => {
-    const chTitle = ch.title?.trim() || `第 ${i + 1} 章`;
-    parts.push("---");
-    parts.push("");
+    const chTitle = chapterHeading(ch, i, options);
     parts.push(`## ${chTitle}`);
     parts.push("");
     parts.push((ch.content || "").trimEnd());

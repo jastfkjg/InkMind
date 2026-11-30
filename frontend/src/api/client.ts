@@ -1,5 +1,5 @@
 import axios, { AxiosError } from "axios";
-import type { BackgroundTask, Chapter, ChapterVersion, ChapterVersionDiff, Character, CreateBatchTaskRequest, CreateSingleTaskRequest, CustomLlmInfo, LlmProvidersResponse, LlmUsageSummary, Memo, Novel, NovelListItem, TaskProgress, User } from "@/types";
+import type { BackgroundTask, Chapter, ChapterEntry, ChapterPlacement, AuthorAnnotation, ChapterVersion, ChapterVersionDiff, Character, CreateBatchTaskRequest, CreateSingleTaskRequest, CustomLlmInfo, LlmProvidersResponse, LlmUsageSummary, Memo, Novel, NovelListItem, TaskProgress, User } from "@/types";
 import type {
   WorkflowProgress,
   CreateWorkflowRequest,
@@ -285,6 +285,30 @@ export async function deleteNovel(id: number) {
   await api.delete(`/novels/${id}`);
 }
 
+export async function fetchDirectory(novelId: number) {
+  return (await api.get<ChapterEntry[]>(`/novels/${novelId}/chapters/directory`)).data;
+}
+export async function fetchChapter(novelId: number, chapterId: number) {
+  return (await api.get<Chapter>(`/novels/${novelId}/chapters/${chapterId}`)).data;
+}
+export async function placeChapter(novelId: number, chapterId: number, placement: ChapterPlacement) {
+  return (await api.put<ChapterEntry[]>(`/novels/${novelId}/chapters/${chapterId}/placement`, placement)).data;
+}
+export async function listAnnotations(novelId: number) {
+  return (await api.get<AuthorAnnotation[]>(`/novels/${novelId}/chapters/annotations`)).data;
+}
+export async function addAnnotation(novelId: number, chapterId: number, data: Omit<AuthorAnnotation, "id" | "chapter_id" | "resolved">) {
+  return (await api.post<AuthorAnnotation>(`/novels/${novelId}/chapters/${chapterId}/annotations`, data)).data;
+}
+export async function setAnnotationResolved(novelId: number, row: AuthorAnnotation, resolved: boolean) {
+  return (await api.patch<AuthorAnnotation>(`/novels/${novelId}/chapters/${row.chapter_id}/annotations/${row.id}`, { resolved })).data;
+}
+export function conflictingChapter(error: unknown): Chapter | undefined {
+  if (axios.isAxiosError(error) && error.response?.status === 409 && error.response.data?.detail?.code === "chapter_changed") {
+    return error.response.data.detail.chapter;
+  }
+}
+
 export async function fetchChapters(novelId: number) {
   const { data } = await api.get<Chapter[]>(`/novels/${novelId}/chapters`);
   return data;
@@ -300,7 +324,7 @@ export async function createChapter(novelId: number, payload: Partial<Chapter>) 
   return data;
 }
 
-export async function updateChapter(novelId: number, chapterId: number, payload: Partial<Chapter> & { skip_version?: boolean }) {
+export async function updateChapter(novelId: number, chapterId: number, payload: Partial<Chapter> & { skip_version?: boolean; expected_revision?: string }) {
   const { data } = await api.patch<Chapter>(`/novels/${novelId}/chapters/${chapterId}`, payload);
   return data;
 }
@@ -350,6 +374,7 @@ export async function confirmChapterGeneration(
   novelId: number,
   payload: {
     chapter_id: number | null;
+    expected_revision?: string;
     title: string;
     content: string;
     summary: string;
@@ -359,6 +384,7 @@ export async function confirmChapterGeneration(
     `/novels/${novelId}/chapters/confirm-generation`,
     {
       chapter_id: payload.chapter_id,
+      expected_revision: payload.expected_revision,
       title: payload.title,
       content: payload.content,
       summary: payload.summary,
@@ -608,11 +634,11 @@ async function detailFromBlob(blob: Blob): Promise<string> {
 }
 
 /** 服务端生成 PDF（含中文）。chapter_ids 为 null 表示全书。 */
-export async function exportNovelPdfBlob(novelId: number, chapterIds: number[] | null): Promise<Blob> {
+export async function exportNovelPdfBlob(novelId: number, chapterIds: number[] | null, includeBackground = false, language = "zh"): Promise<Blob> {
   try {
     const { data, headers } = await api.post<Blob>(
       `/novels/${novelId}/export/pdf`,
-      { chapter_ids: chapterIds },
+      { chapter_ids: chapterIds, include_background: includeBackground, language },
       { responseType: "blob" }
     );
     const ct = (headers["content-type"] || "").toLowerCase();
@@ -680,11 +706,11 @@ export async function rollbackChapterToVersion(
   novelId: number,
   chapterId: number,
   versionId: number,
-  saveCurrent: boolean = true
+  saveCurrent: boolean = true, expectedRevision?: string
 ) {
   const { data } = await api.post<Chapter>(
     `/novels/${novelId}/chapters/${chapterId}/rollback`,
-    { version_id: versionId, save_current: saveCurrent }
+    { version_id: versionId, save_current: saveCurrent, expected_revision: expectedRevision }
   );
   return data;
 }

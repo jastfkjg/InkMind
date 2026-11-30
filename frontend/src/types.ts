@@ -82,7 +82,12 @@ export type NovelListItem = Novel & {
   last_edited_at: string;
 };
 
-export type Chapter = {
+export type ChapterEntry = { id: number; title: string; sort_order: number; volume: string; needs_revision: boolean };
+export type ChapterPlacement = Pick<ChapterEntry, "volume" | "needs_revision"> & { relative_to?: number; side?: "before" | "after" };
+export type AuthorAnnotation = { id: number; chapter_id: number; quote: string; start: number; prefix: string; suffix: string; note: string; resolved: boolean };
+
+export type Chapter = ChapterEntry & {
+  revision: string;
   id: number;
   novel_id: number;
   title: string;

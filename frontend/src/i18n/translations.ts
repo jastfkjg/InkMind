@@ -1,3 +1,4 @@
+import { manuscript } from "./manuscript";
 import { writerFlow } from "./writerFlow";
 import { experienceTranslations } from "./experience";
 import { libraryOrganizeTranslations } from "./libraryOrganize";
@@ -10,6 +11,7 @@ export type Language = "zh" | "en";
 
 export const translations: Record<Language, Record<string, string>> = {
   zh: {
+    ...manuscript.zh,
     billing_reserved: "处理中或待核账请求暂占 {count} 额度；未取得可信用量时请联系管理员。",
     billing_title: "AI 额度包",
     billing_description: "一次购买，按实际 Token 用量与模型倍率扣减，不自动续费。仅用于平台内置模型，自带 API Key 不扣平台额度。Token 统计展示实际用量，余额展示额度单位。",
@@ -1451,6 +1453,7 @@ export const translations: Record<Language, Record<string, string>> = {
     agent_task_section_generating: "正在生成...",
   },
   en: {
+    ...manuscript.en,
     billing_reserved: "{count} credits are reserved for running or unreconciled requests. Contact support when usage is unconfirmed.",
     billing_title: "AI credit packages",
     billing_description: "Buy once, with no automatic renewal. Built-in models use credits based on actual Token usage and model rates. Your own API Key does not consume credits. Token statistics show actual usage; balances show credit units.",

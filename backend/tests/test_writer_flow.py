@@ -32,6 +32,50 @@ class WriterFlowTests(DatabaseCase):
         self.client = TestClient(app)
         self.addCleanup(self.client.close)
 
+    def test_directory_moves_and_annotations_follow_a_chapter(self) -> None:
+        root = f"/novels/{self.novel.id}/chapters"
+        first, second = self.chapters[:2]
+        def directory() -> list[dict]:
+            return self.client.get(root + "/directory").json()
+        self.assertEqual(set(directory()[0]), {"id", "title", "sort_order", "volume", "needs_revision"})
+        original = self.client.get(f"{root}/{first.id}").json()
+        self.client.put(f"{root}/{first.id}/placement", json={"volume": "城", "needs_revision": True}).raise_for_status()
+        self.client.put(f"{root}/{second.id}/placement", json={"volume": "城", "relative_to": first.id, "side": "before"}).raise_for_status()
+        self.assertEqual([row["id"] for row in directory()][-2:], [second.id, first.id])
+        self.assertTrue(directory()[-1]["needs_revision"])
+        self.assertEqual(self.client.get(f"{root}/{first.id}").json()["revision"], original["revision"])
+        self.assertEqual(self.client.get(f"{root}/{first.id}").json()["updated_at"], original["updated_at"])
+        data = {"quote": first.content, "start": 0, "note": "留到第三卷", "prefix": "", "suffix": ""}
+        annotation = self.client.post(f"{root}/{first.id}/annotations", json=data).json()
+        endpoint = f"{root}/{first.id}/annotations/{annotation['id']}"
+        self.assertTrue(self.client.patch(endpoint, json={"resolved": True}).json()["resolved"])
+        self.assertEqual(self.client.patch(endpoint.replace(f"/{first.id}/annotations", f"/{second.id}/annotations"), json={"resolved": True}).status_code, 404)
+        self.client.delete(f"{root}/{first.id}").raise_for_status()
+        self.assertEqual(self.client.get(root + "/annotations").json(), [])
+        self.client.post(f"{root}/{first.id}/restore").raise_for_status()
+        self.assertEqual(self.client.get(root + "/annotations").json()[0]["quote"], first.content)
+        self.assertFalse(self.client.patch(endpoint, json={"resolved": False}).json()["resolved"])
+
+    def test_stale_patch_preview_and_rollback_preserve_both_revisions(self) -> None:
+        ch = self.chapters[0]
+        root = f"/novels/{self.novel.id}/chapters"
+        path = f"{root}/{ch.id}"
+        first = self.client.get(path).json()
+        remote = self.client.patch(path, json={"content": "第二个窗口", "expected_revision": first["revision"]}).json()
+        versions = self.client.get(path + "/versions").json()
+        for result in (
+            self.client.patch(path, json={"content": "本地草稿", "expected_revision": first["revision"]}),
+            self.client.post(root + "/confirm-generation", json={"chapter_id": ch.id, "content": "候选稿",
+                             "summary": "", "title": "标题", "expected_revision": first["revision"]}),
+            self.client.post(path + "/rollback", json={"version_id": versions[0]["id"], "expected_revision": first["revision"]}),
+        ):
+            self.assertEqual(result.status_code, 409)
+            self.assertEqual(result.json()["detail"]["chapter"], remote)
+        self.assertEqual(self.client.get(path + "/versions").json(), versions)
+        merged = self.client.patch(path, json={"content": "两份合并", "expected_revision": remote["revision"]}).json()
+        self.assertEqual(merged["content"], "两份合并")
+        self.assertNotEqual(merged["revision"], remote["revision"])
+
     def test_trash_survives_sessions_preserves_versions_order_and_library(self) -> None:
         chapter = self.chapters[3]
         chapter_id = chapter.id

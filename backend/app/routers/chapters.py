@@ -15,10 +15,11 @@ from app.llm.metered_llm import llm_usage_session
 from app.llm.ndjson_stream import filter_think_chunks, ndjson_line
 from app.llm.sse_stream import SseEvent, SseStreamBuilder, convert_ndjson_chunk_to_sse, sse_agent_step
 from app.llm.providers import has_generation_configuration, normalize_provider_name, resolve_llm_for_user
-from app.models import Chapter, ChapterVersion
+from app.models import Chapter, ChapterVersion, ChapterAnnotation, Novel
 from app.observability.otel_ai import ai_span
 from app.routers.novels import _get_owned_novel
 from app.schemas.chapter import (
+    AnnotationCreate, AnnotationOut, AnnotationState, ChapterEntry, ChapterPlacement,
     ChapterBatchGenerateIn,
     ChapterConfirmIn,
     ChapterCreate,
@@ -489,6 +490,24 @@ def generate_chapter_sse(
     )
 
 
+def _check_revision(db: Session, chapter: Chapter, expected: str | None) -> None:
+    if expected is None:
+        return
+    # Compare and acquire a write lock in the same transaction as the version and save.
+    if chapter.revision == expected:
+        locked = db.execute(update(Chapter).where(
+            Chapter.id == chapter.id, Chapter.deleted_at.is_(None), Chapter.title == chapter.title,
+            Chapter.content == chapter.content, Chapter.summary == chapter.summary,
+        ).values(updated_at=Chapter.updated_at))
+        if locked.rowcount == 1:
+            return
+    db.rollback()
+    db.refresh(chapter)
+    if chapter.deleted_at is not None:
+        raise HTTPException(404, "章节不存在")
+    raise HTTPException(409, detail={"code": "chapter_changed", "chapter": ChapterOut.model_validate(chapter).model_dump(mode="json")})
+
+
 @router.post("/confirm-generation", response_model=ChapterOut)
 def confirm_generation(
     novel_id: int,
@@ -519,8 +538,9 @@ def confirm_generation(
         )
         db.add(ch)
     else:
+        _check_revision(db, target, body.expected_revision)
         if target.content:
-            save_version_before_change(db, target, "ai_generate")
+            save_version_before_change(db, target, "ai_generate", commit=False)
         target.title = body.title
         target.summary = body.summary.strip()
         target.content = body.content
@@ -990,6 +1010,82 @@ def create_chapter(
     return ch
 
 
+@router.get("/directory", response_model=list[ChapterEntry])
+def chapter_directory(novel_id: int, user: CurrentUser, db: Annotated[Session, Depends(get_db)]) -> list:
+    _get_owned_novel(db, user.id, novel_id)
+    return db.query(Chapter.id, Chapter.title, Chapter.sort_order, Chapter.volume, Chapter.needs_revision).filter(
+        Chapter.novel_id == novel_id).order_by(Chapter.sort_order, Chapter.id).all()
+
+
+@router.put("/{chapter_id}/placement", response_model=list[ChapterEntry])
+def organize_chapter(novel_id: int, chapter_id: int, body: ChapterPlacement, user: CurrentUser,
+                     db: Annotated[Session, Depends(get_db)]) -> list:
+    db.execute(update(Novel).where(Novel.id == novel_id, Novel.user_id == user.id).values(updated_at=Novel.updated_at))
+    entries = chapter_directory(novel_id, user, db)
+    current = next((row for row in entries if row.id == chapter_id), None)
+    if current is None:
+        raise HTTPException(404, "章节不存在")
+    volume = body.volume.strip()
+    others = [row for row in entries if row.id != chapter_id]
+    if body.relative_to is not None:
+        target = next((i for i, row in enumerate(others) if row.id == body.relative_to and row.volume == volume), None)
+        if target is None:
+            raise HTTPException(422, "目标章节不属于所选卷")
+        index = target + int(body.side == "after")
+    elif volume != current.volume:
+        index = next((i + 1 for i in reversed(range(len(others))) if others[i].volume == volume), len(others))
+    else:
+        index = entries.index(current)
+    ordered = others[:index] + [current] + others[index:]
+    moved = [row.id for row in ordered] != [row.id for row in entries]
+    slots = [row.sort_order for row in entries]
+    # Retain gaps belonging to trashed chapters. Older imports can contain tied positions.
+    if len(set(slots)) != len(slots):
+        slots = list(range(len(entries)))
+    for row, slot in zip(ordered, slots):
+        changes = {}
+        if moved and row.sort_order != slot:
+            changes["sort_order"] = slot
+        if row.id == chapter_id and (row.volume != volume or row.needs_revision != body.needs_revision):
+            changes.update(volume=volume, needs_revision=body.needs_revision)
+        if changes:
+            db.execute(update(Chapter).where(Chapter.id == row.id).values(**changes, updated_at=Chapter.updated_at))
+    db.commit()
+    return chapter_directory(novel_id, user, db)
+
+
+@router.get("/annotations", response_model=list[AnnotationOut])
+def list_annotations(novel_id: int, user: CurrentUser, db: Annotated[Session, Depends(get_db)]) -> list[ChapterAnnotation]:
+    _get_owned_novel(db, user.id, novel_id)
+    return db.query(ChapterAnnotation).join(Chapter).filter(Chapter.novel_id == novel_id).order_by(
+        Chapter.sort_order, Chapter.id, ChapterAnnotation.start, ChapterAnnotation.id).all()
+
+
+@router.post("/{chapter_id}/annotations", response_model=AnnotationOut, status_code=201)
+def add_annotation(novel_id: int, chapter_id: int, body: AnnotationCreate, user: CurrentUser,
+                   db: Annotated[Session, Depends(get_db)]) -> ChapterAnnotation:
+    get_chapter(novel_id, chapter_id, user, db)
+    if not body.note.strip() or not body.quote.strip():
+        raise HTTPException(422, "批注和原句不能为空")
+    annotation = ChapterAnnotation(chapter_id=chapter_id, **body.model_dump())
+    db.add(annotation)
+    db.commit()
+    db.refresh(annotation)
+    return annotation
+
+
+@router.patch("/{chapter_id}/annotations/{annotation_id}", response_model=AnnotationOut)
+def resolve_annotation(novel_id: int, chapter_id: int, annotation_id: int, body: AnnotationState, user: CurrentUser,
+                       db: Annotated[Session, Depends(get_db)]) -> ChapterAnnotation:
+    get_chapter(novel_id, chapter_id, user, db)
+    annotation = db.get(ChapterAnnotation, annotation_id)
+    if annotation is None or annotation.chapter_id != chapter_id:
+        raise HTTPException(404, "批注不存在")
+    annotation.resolved = body.resolved
+    db.commit()
+    return annotation
+
+
 @router.get("/trash", response_model=list[DeletedChapterOut])
 def list_deleted_chapters(novel_id: int, user: CurrentUser, db: Annotated[Session, Depends(get_db)]) -> list[Chapter]:
     _get_owned_novel(db, user.id, novel_id)
@@ -1034,7 +1130,8 @@ def update_chapter(
     ch = db.get(Chapter, chapter_id)
     if ch is None or ch.novel_id != novel_id or ch.deleted_at is not None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="章节不存在")
-    data = body.model_dump(exclude_unset=True)
+    _check_revision(db, ch, body.expected_revision)
+    data = body.model_dump(exclude_unset=True, exclude={"expected_revision"})
     skip_version = data.pop("skip_version", False)
     
     has_changes = False
@@ -1044,7 +1141,7 @@ def update_chapter(
             break
     
     if has_changes and not skip_version:
-        save_version_before_change(db, ch, "manual")
+        save_version_before_change(db, ch, "manual", commit=False)
     
     for k, v in data.items():
         setattr(ch, k, v)
@@ -1154,6 +1251,7 @@ def rollback_chapter_to_version(
     if ch is None or ch.novel_id != novel_id or ch.deleted_at is not None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="章节不存在")
     
+    _check_revision(db, ch, body.expected_revision)
     updated_ch = rollback_to_version(
         db, ch, body.version_id, save_current=body.save_current
     )

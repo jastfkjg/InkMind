@@ -1,3 +1,4 @@
+import hashlib
 import json
 from datetime import datetime, timezone
 from typing import Literal
@@ -149,10 +150,31 @@ class Chapter(Base):
     )
 
     novel: Mapped["Novel"] = relationship("Novel", back_populates="chapters")
+    volume: Mapped[str] = mapped_column(String(120), default="", server_default="")
+    needs_revision: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+
+    @property
+    def revision(self) -> str:
+        data = json.dumps([self.title, self.summary, self.content], ensure_ascii=False).encode()
+        return hashlib.sha256(data).hexdigest()
+
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     versions: Mapped[list["ChapterVersion"]] = relationship(
         "ChapterVersion", back_populates="chapter", cascade="all, delete-orphan"
     )
+
+
+class ChapterAnnotation(Base):
+    __tablename__ = "chapter_annotations"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    chapter_id: Mapped[int] = mapped_column(ForeignKey("chapters.id", ondelete="CASCADE"), index=True)
+    quote: Mapped[str] = mapped_column(Text)
+    start: Mapped[int] = mapped_column(Integer)
+    prefix: Mapped[str] = mapped_column(Text, default="")
+    suffix: Mapped[str] = mapped_column(Text, default="")
+    note: Mapped[str] = mapped_column(Text)
+    resolved: Mapped[bool] = mapped_column(Boolean, default=False)
 
 
 class ChapterVersion(Base):
