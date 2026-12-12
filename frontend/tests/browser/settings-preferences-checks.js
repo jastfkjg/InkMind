@@ -58,12 +58,12 @@ async (page) => {
   await page.locator('.ai-settings-footer').getByRole('status').filter({ hasText: '所有修改已保存' }).waitFor();
   check((await state()).user.ai_language === null, 'Follow UI language must be sent as null');
   await preview.click();
-  await page.getByRole('button', { name: '返回作品库', exact: true }).click();
+  await page.getByRole('navigation', { name: '主导航' }).getByRole('button', { name: '作品库', exact: true }).click();
   const leave = page.getByRole('dialog', { name: '保存修改后再离开？' });
   await leave.waitFor();
   await leave.getByRole('button', { name: '留在此页', exact: true }).click();
   check(page.url().endsWith('/settings'), 'Stay must cancel navigation');
-  await page.getByRole('button', { name: '返回作品库', exact: true }).click();
+  await page.getByRole('navigation', { name: '主导航' }).getByRole('button', { name: '作品库', exact: true }).click();
   await leave.getByRole('button', { name: '保存并离开', exact: true }).click();
   await page.waitForURL('http://127.0.0.1:5198/');
   check((await state()).user.preview_before_save === initialPreview, 'Save and leave must persist the final edit');

@@ -40,6 +40,7 @@ async (page) => {
   await page.waitForURL('**/write?chapter=901');
   await page.waitForFunction(() => document.querySelector('.editor-body')?.selectionStart === 12);
 
+  await button('AI 工具').click();
   await button('检查').click();
   await page.getByRole('dialog').getByRole('button', { name: /^确\s*认$/ }).click();
   await button('定位原句').click();
@@ -54,13 +55,14 @@ async (page) => {
   await editor.fill(originalText);
   await page.getByRole('status').filter({ hasText: '已保存' }).waitFor();
   await page.reload();
-  await button('生成').click();
+  await button('AI 工具').click();
   await button('生成预览').click();
   await button('对比').click();
   const choices = page.locator('.review-document__segment.is-changed');
   check(await choices.count() === 2, 'Expected two changed paragraphs');
-  await choices.last().getByRole('button', { name: '保留原文' }).click();
   check(await choices.first().locator('mark').first().innerText() === '雨', 'Diff should highlight only changed text');
+  await choices.last().getByRole('button', { name: '修改 2', exact: true }).click();
+  await choices.last().getByRole('button', { name: '保留原文' }).click();
   await button('确认稿').click();
   const reviewed = await page.getByRole('textbox', { name: '编辑 AI 草稿，采用后保存' }).inputValue();
   check(reviewed.includes('风停的时候') && reviewed.includes('是盐。'), 'Inline choices were not applied');
@@ -112,7 +114,7 @@ async (page) => {
   await last.waitFor();
   await page.keyboard.press('Escape');
 
-  await button('生成').click();
+  await button('AI 工具').click();
   await page.getByRole('radio', { name: '后台生成' }).check();
   await page.locator('.write-generate-submit').click();
   await page.locator('.writer-notice').waitFor();
@@ -130,11 +132,11 @@ async (page) => {
   await page.locator('.review-document').waitFor();
   await button('放弃预览').first().click();
   await editor.fill(first.content);
-  await button('返回作品库').click();
+  await page.getByRole('link', { name: '返回作品库' }).click();
   await page.getByRole('heading', { name: '我的作品', exact: true }).waitFor();
   const lastId = initial.chapters.at(-1).id;
   await page.goto(base + '/novels/901/write?chapter=' + lastId);
-  await button('生成').click();
+  await button('AI 工具').click();
   await page.getByRole('tab', { name: '批量生成' }).click();
   await page.locator('#write-ai-batch-count').fill('2');
   await page.locator('#write-ai-batch-summary').fill('寻找旧邮路，再从海边返回。');

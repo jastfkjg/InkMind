@@ -26,7 +26,7 @@ import {
   CheckCircleOutlined,
   CloseCircleOutlined,
   StopOutlined,
-  MoreOutlined,
+  EllipsisOutlined,
 } from "@ant-design/icons";
 
 import PageHeading from "@/components/PageHeading";
@@ -52,6 +52,9 @@ interface TaskWithProgress extends BackgroundTask {
   progressData?: TaskProgress;
 }
 
+const taskPriority = { running: 0, pending: 1, paused: 2, failed: 3, completed: 4, cancelled: 5 };
+const isActiveTask = (task: BackgroundTask) => ["running", "pending", "paused"].includes(task.status);
+
 export default function BackgroundTasksPage() {
   const { t, isZh } = useI18n();
   const nav = useNavigate();
@@ -59,6 +62,7 @@ export default function BackgroundTasksPage() {
   const requestedTask = Number(params.get("task"));
   const openedTask = useRef(0);
   const [retrying, setRetrying] = useState<number | null>(null);
+  const [retryFailure, setRetryFailure] = useState<{ id: number; message: string } | null>(null);
   const { goBackSmart, lastValidPage } = useNavigation();
   const colors = useHeaderTheme();
   const [tasks, setTasks] = useState<TaskWithProgress[]>([]);
@@ -86,7 +90,7 @@ export default function BackgroundTasksPage() {
   const getStatusInfo = (status: string) => {
     const map: Record<string, { color: string; labelKey: string; icon: React.ReactNode }> = {
       pending: { color: "default", labelKey: "tasks_status_pending", icon: <ClockCircleOutlined /> },
-      running: { color: "processing", labelKey: "tasks_status_running", icon: <PlayCircleOutlined spin /> },
+      running: { color: "processing", labelKey: "tasks_status_running", icon: <PlayCircleOutlined /> },
       paused: { color: "warning", labelKey: "tasks_status_paused", icon: <PauseCircleOutlined /> },
       completed: { color: "success", labelKey: "tasks_status_completed", icon: <CheckCircleOutlined /> },
       failed: { color: "error", labelKey: "tasks_status_failed", icon: <CloseCircleOutlined /> },
@@ -186,7 +190,6 @@ export default function BackgroundTasksPage() {
   const bgColor = colors.bgColor;
   const bgLinear = colors.bgLinear;
   const bgRadial = colors.bgRadial;
-  const primaryColor = colors.primaryColor;
   const secondaryTextColor = colors.secondaryTextColor;
 
   const handleCancel = async (taskId: number) => {
@@ -216,16 +219,21 @@ export default function BackgroundTasksPage() {
   const runningCount = tasks.filter((t) => t.status === "running" || t.status === "pending").length;
   const completedCount = tasks.filter((t) => t.status === "completed").length;
   const failedCount = tasks.filter((t) => t.status === "failed").length;
+  const visibleTasks = tasks
+    .filter(task => taskFilter === "all" || (taskFilter === "active" ? isActiveTask(task) : task.status === taskFilter))
+    .sort((a, b) => taskPriority[a.status] - taskPriority[b.status] || Date.parse(b.created_at) - Date.parse(a.created_at));
 
   const retry = async (task: TaskWithProgress) => {
     if (retrying !== null) return;
-    setRetrying(task.id); setErr("");
+    setRetrying(task.id); setRetryFailure(null); setErr("");
     try {
       const updated = await retryBackgroundTask(task.id);
       setTasks((items) => items.map((item) => item.id === updated.id ? updated : item));
       setSelectedTask((current) => current?.id === updated.id ? updated : current);
       void loadTasks();
-    } catch (error) { setErr(apiErrorMessage(error)); }
+    } catch (error) {
+      setRetryFailure({ id: task.id, message: apiErrorMessage(error) });
+    }
     finally { setRetrying(null); }
   };
   const resultChapters = (task: TaskWithProgress) => task.task_items.filter((item) => item.status === "completed" && item.chapter_id);
@@ -236,7 +244,7 @@ export default function BackgroundTasksPage() {
   const taskActions = (task: TaskWithProgress) => <Space wrap size={4}>
     {resultChapters(task).length > 0 && <Button type="link" size="small" onClick={() => nav(resultLink(task))}>{t(task.preview_only ? "task_review_here" : "tasks_open_result")}</Button>}
     {["failed", "cancelled"].includes(task.status) && <>
-      {task.retryable ? <Button size="small" loading={retrying === task.id} disabled={retrying !== null && retrying !== task.id} onClick={() => void retry(task)}>{t("tasks_retry")}</Button>
+      {task.retryable ? <Button size="small" aria-label={t("tasks_retry")} aria-busy={retrying === task.id} loading={retrying === task.id} disabled={retrying !== null} onClick={() => void retry(task)}>{t("tasks_retry")}</Button>
         : <Tooltip title={t("tasks_legacy_retry")}><Button type="link" size="small" onClick={() => nav(resultLink(task))}>{t("tasks_return_work")}</Button></Tooltip>}
       <Button type="link" size="small" onClick={() => nav("/settings")}>{t("tasks_fix_settings")}</Button>
     </>}
@@ -250,45 +258,36 @@ export default function BackgroundTasksPage() {
       render: (type: string, record: TaskWithProgress) => (
         <div className="task-identity">
           <Text ellipsis title={record.title || `#${record.id}`}>{record.title || `#${record.id}`}</Text>
-          <Link className="task-work-link" to={`/novels/${record.novel_id}/write`}>{record.novel_title || t("novel_untitled")}</Link>
-          <Text type="secondary">{getTaskTypeLabel(type)}</Text>
+          <div className="task-context">
+            <Link className="task-work-link" to={`/novels/${record.novel_id}/write`}>{record.novel_title || t("novel_untitled")}</Link>
+            <span aria-hidden="true">·</span>
+            <span>{getTaskTypeLabel(type)}</span>
+          </div>
         </div>
       ),
-      width: 180,
     },
     {
-      title: t("tasks_table_status"),
+      title: t("task_status_progress"),
       dataIndex: "status" as const,
       key: "status",
       render: (status: string, record: TaskWithProgress) => {
         const info = getStatusInfo(status);
-        const progress = record.progressData?.progress ?? 0;
+        const progress = status === "running" ? record.progressData?.progress : undefined;
 
-        return <Space direction="vertical" size={6} style={{ width: 150 }}>
-          <Tag color={info.color}>{info.icon} {info.label}</Tag>
-          {status === "running" && progress > 0 && <Progress percent={Math.round(progress)} size="small" />}
+        const retryError = record.retryable && retryFailure?.id === record.id ? retryFailure.message : "";
+        const message = retryError || (status === "failed" && record.error_message) || record.progress_message;
+        return <div className="task-state" data-status={status}>
+          <span className="task-state__label">
+            {info.icon} <span>{info.label}</span>
+            {progress != null && <span className="task-state__percentage">{Math.round(progress)}%</span>}
+          </span>
+          {progress != null && <Progress percent={Math.round(progress)} size={["100%", 4]} strokeColor="var(--accent)" showInfo={false} />}
           {record.batch_count > 1 && <Text type="secondary">{t("common_progress_chapters").replace("{completed}", String(record.completed_count)).replace("{total}", String(record.batch_count))}</Text>}
-        </Space>;
+          {message && <Tooltip title={translateProgressMessage(message)}>
+            <span className="task-state__message" role={retryError ? "alert" : undefined}>{translateProgressMessage(message)}</span>
+          </Tooltip>}
+        </div>;
       },
-      width: 170,
-    },
-    {
-      title: t("tasks_table_progress_message"),
-      dataIndex: "progress_message" as const,
-      key: "progress_message",
-      render: (msg: string | null, record: TaskWithProgress) => {
-        if (record.status === "failed" && record.error_message) {
-          return (
-            <Tooltip title={translateProgressMessage(record.error_message)}>
-              <Text type="danger" ellipsis style={{ maxWidth: 200 }}>
-                {translateProgressMessage(record.error_message)}
-              </Text>
-            </Tooltip>
-          );
-        }
-        return translateProgressMessage(msg);
-      },
-      width: 200,
     },
     {
       title: t("tasks_table_tokens"),
@@ -297,31 +296,34 @@ export default function BackgroundTasksPage() {
       responsive: ["lg"],
       render: (n: number) => {
         if (n === 0) return <Text type="secondary">-</Text>;
-        return (
-          <Text strong style={{ fontFamily: "ui-monospace, monospace", color: primaryColor }}>
-            {new Intl.NumberFormat(isZh ? "zh-CN" : "en-US").format(n)}
-          </Text>
-        );
+        return new Intl.NumberFormat(isZh ? "zh-CN" : "en-US").format(n);
       },
-      width: 120,
+      width: 148,
     },
     {
       title: t("tasks_table_created"),
       dataIndex: "created_at" as const,
       key: "created_at",
       responsive: ["xl"],
-      render: (time: string) => <Text type="secondary">{fmtTime(time)}</Text>,
-      width: 180,
+      render: (time: string) => (
+        <time dateTime={time} title={fmtTime(time)}>
+          {new Date(time).toLocaleString(isZh ? "zh-CN" : "en-US", {
+            month: "short", day: "numeric", hour: "2-digit", minute: "2-digit",
+          })}
+        </time>
+      ),
+      width: 198,
     },
     {
       title: t("tasks_table_actions"),
       key: "actions",
+      align: "right",
       render: (_: unknown, record: TaskWithProgress) => {
         const canRetry = ["failed", "cancelled"].includes(record.status);
         const hasResult = resultChapters(record).length > 0;
         const running = ["pending", "running"].includes(record.status);
         return <div className="task-row-actions">
-          {canRetry && record.retryable ? <Button size="small" loading={retrying === record.id} disabled={retrying !== null && retrying !== record.id} onClick={() => void retry(record)}>{t("tasks_retry")}</Button>
+          {canRetry && record.retryable ? <Button size="small" className="task-retry" aria-label={t("tasks_retry")} aria-busy={retrying === record.id} loading={retrying === record.id} disabled={retrying !== null} onClick={() => void retry(record)}>{t("tasks_retry")}</Button>
             : hasResult ? <Button size="small" onClick={() => nav(resultLink(record))}>{t(record.preview_only ? "task_review_here" : "tasks_open_result")}</Button>
             : canRetry ? <Tooltip title={t("tasks_legacy_retry")}><Button size="small" onClick={() => nav(resultLink(record))}>{t("tasks_return_work")}</Button></Tooltip>
             : <Button size="small" onClick={() => openDetail(record)}>{t("tasks_action_view")}</Button>}
@@ -331,7 +333,7 @@ export default function BackgroundTasksPage() {
             ...(canRetry ? [{ key: "settings", label: t("tasks_fix_settings"), onClick: () => nav("/settings") }] : []),
             { key: "remove", label: t(running ? "tasks_action_cancel" : "tasks_action_delete"), danger: true,
               onClick: () => running ? void handleCancel(record.id) : setConfirmDeleteId(record.id) },
-          ] }}><Button type="text" size="small" icon={<MoreOutlined />} aria-label={`${record.title || `#${record.id}`} · ${t("dashboard_more")}`} /></Dropdown>
+          ] }}><Button type="text" size="small" icon={<EllipsisOutlined />} aria-label={`${record.title || `#${record.id}`} · ${t("dashboard_more")}`} /></Dropdown>
         </div>;
       },
       width: 230,
@@ -339,7 +341,7 @@ export default function BackgroundTasksPage() {
   ];
 
   return (
-    <Layout className="management-page tasks-page"
+    <Layout className="management-page tasks-page collection-page"
       style={{
         minHeight: "100vh",
         background: bgColor,
@@ -375,13 +377,15 @@ export default function BackgroundTasksPage() {
         )}
 
         <PageHeading title={t("nav_background_tasks")} description={t("workspace_task_scope")} actions={
-          <Button icon={<ReloadOutlined />} onClick={() => { setLoading(true); void loadTasks(); }} loading={loading}>{t("common_refresh")}</Button>
+          <div className="task-refresh">
+            {runningCount > 0 && <span className="task-filter-bar__refresh">{t("tasks_auto_refresh")}</span>}
+            <Button type="text" icon={<ReloadOutlined />} onClick={() => { setLoading(true); void loadTasks(); }} loading={loading}>{t("common_refresh")}</Button>
+          </div>
         } />
         <div className="task-filter-bar" role="group" aria-label={t("tasks_list_title")}>
           {["all", "active", "failed", "completed"].map((filter) => <button type="button" key={filter} aria-pressed={taskFilter === filter} onClick={() => setTaskFilter(filter)}>
-            {t(`workspace_task_${filter}`)} <span>{filter === "all" ? tasks.length : filter === "active" ? tasks.filter(task => ["running", "pending", "paused"].includes(task.status)).length : filter === "failed" ? failedCount : completedCount}</span>
+            {t(`workspace_task_${filter}`)} <span>{filter === "all" ? tasks.length : filter === "active" ? tasks.filter(isActiveTask).length : filter === "failed" ? failedCount : completedCount}</span>
           </button>)}
-          {runningCount > 0 && <span className="task-filter-bar__refresh">{t("tasks_auto_refresh")}</span>}
         </div>
         <Card className="tasks-table-surface">
           <Spin spinning={loading}>
@@ -407,20 +411,20 @@ export default function BackgroundTasksPage() {
                 key={taskFilter}
                 columns={columns}
                 locale={{ emptyText: t("workspace_task_no_match") }}
-                dataSource={tasks.filter((task) => taskFilter === "all" || (taskFilter === "active" ? ["running", "pending", "paused"].includes(task.status) : task.status === taskFilter)).sort((a, b) => {
-                  const priority = { running: 0, pending: 1, paused: 2, failed: 3, completed: 4, cancelled: 5 };
-                  return priority[a.status] - priority[b.status] || Date.parse(b.created_at) - Date.parse(a.created_at);
-                })}
+                dataSource={visibleTasks}
                 rowKey="id"
                 pagination={{
                   defaultPageSize: 20,
+                  hideOnSinglePage: visibleTasks.length <= 10,
                   showSizeChanger: true,
                   showTotal: (total) => t("tasks_total_records").replace("{total}", String(total)),
                   pageSizeOptions: ["10", "20", "50"],
                 }}
-                scroll={{ x: 780 }}
+                tableLayout="fixed"
               />
             )}
+            {!loading && visibleTasks.length > 0 && visibleTasks.length <= 10 &&
+              <p className="task-result-count">{t("tasks_total_records").replace("{total}", String(visibleTasks.length))}</p>}
           </Spin>
         </Card>
       </Content>
@@ -450,6 +454,8 @@ export default function BackgroundTasksPage() {
         {selectedTask && (
           <div>
             {err && <Alert type="error" showIcon message={err} style={{ marginBottom: 12 }} />}
+            {selectedTask.retryable && retryFailure?.id === selectedTask.id &&
+              <Alert type="error" showIcon title={retryFailure.message} style={{ marginBottom: 12 }} />}
             <div className="task-detail-actions">{taskActions(selectedTask)}</div>
             <p><Link to={`/novels/${selectedTask.novel_id}/write`}>{selectedTask.novel_title || t("novel_untitled")}</Link></p>
             <Row gutter={[16, 16]}>

@@ -22,6 +22,29 @@ class ChapterEntry(BaseModel):
     model_config = {"from_attributes": True}
 
 
+class PassageHit(BaseModel):
+    chapter_id: int
+    occurrence: int
+    before: str
+    match: str
+    after: str
+
+
+class ReferencePin(BaseModel):
+    kind: Literal["person", "memo"]
+    source_id: int
+    model_config = {"from_attributes": True}
+
+
+class ReferenceState(BaseModel):
+    pinned: bool
+
+
+class PassageResults(BaseModel):
+    hits: list[PassageHit]
+    more: bool
+
+
 class ChapterPlacement(BaseModel):
     volume: str = Field(default="", max_length=120)
     needs_revision: bool = False
@@ -29,11 +52,14 @@ class ChapterPlacement(BaseModel):
     side: Literal["before", "after"] = "after"
 
 
-class AnnotationCreate(BaseModel):
+class AnnotationAnchor(BaseModel):
     quote: str = Field(min_length=1)
     start: int = Field(ge=0)
     prefix: str = Field(default="", max_length=160)
     suffix: str = Field(default="", max_length=160)
+
+
+class AnnotationCreate(AnnotationAnchor):
     note: str = Field(min_length=1, max_length=4000)
 
 

@@ -6,6 +6,7 @@ async (page) => {
   const content=Array.from({length:100},(_,i)=>`　　第${i+1}段：${'林照沿着旧邮路穿过山城，寻找那封寄给明天的信。'.repeat(5)}`).join('\n\n');
   await page.request.patch(base+'/novels/901/chapters/901',{data:{content}});
   await page.goto('http://127.0.0.1:5198/novels/901/write?chapter=901');
+  await page.setViewportSize({width:1280,height:900});
   const body=page.getByRole('textbox',{name:'章节正文',exact:true}); await body.waitFor();
   const before=await body.evaluate(async el=>{const {getCaretViewportPoint}=await import('/src/utils/textareaCaretViewport.ts'); const index=el.value.indexOf('第40段'); el.focus(); el.setSelectionRange(index,index); el.scrollTop+=getCaretViewportPoint(el,index).top-el.getBoundingClientRect().top-100; el.dispatchEvent(new Event('scroll')); return {index,width:el.clientWidth};});
   await page.waitForTimeout(150);
@@ -17,8 +18,18 @@ async (page) => {
   await page.getByRole('button',{name:'创作资料',exact:true}).click(); await page.waitForTimeout(300);
   const closed=await position();
   if(Math.abs(closed.offset-initial.offset)>38) throw Error('Reading anchor moved when closing: '+JSON.stringify({initial,closed}));
-  if(before.width>820) throw Error('Default reading width too wide: '+before.width);
-  await page.getByRole('button',{name:'生成',exact:true}).click();
+  const type = page.getByRole('button',{name:'阅读与排版',exact:true});
+  await type.click();
+  await page.waitForTimeout(300);
+  await page.getByRole('radio', { name: /舒展阅读/ }).check();
+  await page.waitForTimeout(150);
+  const enlarged=await position();
+  if(Math.abs(enlarged.offset-opened.offset)>38) throw Error('Reading anchor lost on font reflow: '+JSON.stringify({opened,enlarged}));
+  await page.getByRole('radio', { name: /日常写作/ }).check();
+  await type.click();
+  await page.waitForTimeout(300);
+  if(before.width>718) throw Error('Default reading width too wide: '+before.width);
+  await page.getByRole('button',{name:'AI 工具',exact:true}).click();
   await page.waitForTimeout(300);
   const prePreview=await position();
   await page.getByRole('button',{name:'生成预览',exact:true}).click();
@@ -26,6 +37,7 @@ async (page) => {
   const restored=await position();
   if(Math.abs(restored.scroll-prePreview.scroll)>2) throw Error('Cancel lost original scroll: '+JSON.stringify({prePreview,restored}));
   await page.request.patch(base+'/novels/901/chapters/901',{data:{content:original.content}});
+  await page.setViewportSize({width:1440,height:900});
   await page.reload();
-  return {result:'PASS: reading width, open/close anchor and preview-cancel position',initial,opened,closed};
+  return {result:'PASS: reading width, open/close anchor and preview-cancel position',initial,opened,closed,enlarged};
 }

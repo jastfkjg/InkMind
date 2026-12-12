@@ -1,13 +1,11 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { useParams, useNavigate, useBlocker, useOutletContext, useSearchParams } from "react-router-dom";
+import { Link, useParams, useNavigate, useBlocker, useOutletContext, useSearchParams } from "react-router-dom";
 import { Dropdown, Modal } from "antd";
 import {
   MenuOutlined,
   ReadOutlined,
-  MoreOutlined,
-  CheckCircleOutlined,
-  EditOutlined,
-  ForwardOutlined,
+  HistoryOutlined, FileTextOutlined, FullscreenOutlined, FullscreenExitOutlined,
+  DownOutlined, CloseOutlined,
   RobotOutlined,
   ThunderboltOutlined,
 } from "@ant-design/icons";
@@ -23,7 +21,7 @@ import {
   createMemo, fetchBackgroundTask, restoreChapter, type ChapterEvaluateResult,
   evaluateChapter,
   fetchChapterVersions,
-  fetchDirectory, fetchChapter, conflictingChapter,
+  fetchDirectory, fetchChapter, conflictingChapter, listAnnotations, setAnnotationResolved, reanchorAnnotation, placeChapter,
   fetchLlmProviders,
   generateChapter,
   generateChapterBatch,
@@ -38,17 +36,19 @@ import { useAuth } from "@/context/AuthContext";
 import { useNavigation } from "@/context/NavigationContext";
 import { useTheme } from "@/context/ThemeContext";
 import { useI18n } from "@/i18n";
-import type { BackgroundTask, Chapter, ChapterEntry, ChapterVersion, ChapterVersionDiff, LlmProvidersResponse, Novel } from "@/types";
+import type { AuthorAnnotation, BackgroundTask, Chapter, ChapterEntry, ChapterVersion, ChapterVersionDiff, LlmProvidersResponse, Novel } from "@/types";
 import { normalizeBodyParagraphIndent } from "@/utils/bodyParagraphIndent";
 import { getCaretViewportPoint } from "@/utils/textareaCaretViewport";
 import TargetWordCount from "@/components/write/TargetWordCount";
 import { DEFAULT_TARGET_WORD_COUNT } from "@/utils/generationOptions";
+import { WorkspaceHeader, WorkspaceSidebar } from "@/components/novel/WorkspaceChrome";
+import { rememberExcerpt } from "@/utils/libraryExcerpt";
 import EditorSettings, { useEditorSettings } from "@/components/write/EditorSettings";
 import WritingSaveStatus, { type SaveStatus } from "@/components/write/WritingSaveStatus";
 import { useWritingLayout } from "@/components/write/useWritingLayout";
 import WritingLayoutControls, { WritingPaneResizeHandle } from "@/components/write/WritingLayoutControls";
 import "@/styles/writing-layout.css";
-import BookSearch from "@/components/write/BookSearch";
+import BookSearch, { passagePosition } from "@/components/write/BookSearch";
 import ChapterTrash from "@/components/write/ChapterTrash";
 import TaskReceipt from "@/components/write/TaskReceipt";
 import "@/styles/writer-flow.css";
@@ -138,13 +138,16 @@ export default function NovelWrite() {
   const [title, setTitle] = useState("");
   const [summary, setSummary] = useState("");
   const [content, setContent] = useState("");
-  const [rightTool, setRightTool] = useState<AiTool | null>(null);
+  const [rightTool, setActiveTool] = useState<AiTool | null>(null);
   const [commandPanelPos, setCommandPanelPos] = useState<{ left: number; top: number } | null>(null);
   const [commandPanelDragging, setCommandPanelDragging] = useState(false);
   const [narrow, setNarrow] = useState(() =>
     typeof window !== "undefined" ? window.innerWidth < 900 : false
   );
-  const sidebarToolsRef = useRef<HTMLDivElement | null>(null);
+  const [typeOpen, setTypeOpen] = useState(false);
+  const [reading, setReading] = useState(false);
+  const typeButton = useRef<HTMLButtonElement>(null);
+  const readingRef = useRef<HTMLDivElement>(null);
   const bodyTextareaRef = useRef<HTMLTextAreaElement | null>(null);
   const commandPanelRef = useRef<HTMLDivElement | null>(null);
   const selectionPanelRef = useRef<HTMLDivElement | null>(null);
@@ -225,6 +228,9 @@ export default function NovelWrite() {
   const restorePositionRef = useRef<WritingPosition | null>(null);
   const prePreviewPositionRef = useRef<WritingPosition | null>(null);
   const [bookDialog, setBookDialog] = useState<"search" | "trash" | "notes" | "organize" | null>(null);
+  const [revisionNote, setRevisionNote] = useState<{ note: AuthorAnnotation; relink: boolean } | null>(null);
+  const [revisionBusy, setRevisionBusy] = useState(false);
+  const [revisionChapter, setRevisionChapter] = useState<number | null>(null);
   const [noteSelection, setNoteSelection] = useState<NoteSelection | null>(null);
   const [conflict, setConflict] = useState<DraftConflict | null>(null);
   const [compareOpen, setCompareOpen] = useState(false);
@@ -243,6 +249,14 @@ export default function NovelWrite() {
   const [loadError, setLoadError] = useState("");
   const [providerMeta, setProviderMeta] = useState<LlmProvidersResponse | null>(null);
   const [assistantOpen, setAssistantOpen] = useState(false);
+  const setRightTool = useCallback((tool: AiTool | null) => {
+    if (tool) {
+      setTypeOpen(false);
+      setReferenceOpen(false);
+      window.dispatchEvent(new Event("inkmind:assistant-minimize"));
+    }
+    setActiveTool(tool);
+  }, []);
   const [summaryOpen, setSummaryOpen] = useState(false);
 
   const [previewResult, setPreviewResult] = useState<ChapterPreviewResult | null>(null);
@@ -309,20 +323,42 @@ export default function NovelWrite() {
   }
   const createVersionRef = useRef(false);
 
+  const hasPanel = typeOpen || (!focusMode && Boolean((rightTool && activeId !== null) || assistantOpen || referenceOpen || selectionPanel || (evaluateResult && ai.operation?.kind !== "evaluate")));
   const layout = useWritingLayout({
-    panelOpen: !focusMode && Boolean((rightTool && activeId !== null) || assistantOpen || referenceOpen || selectionPanel || (evaluateResult && ai.operation?.kind !== "evaluate")),
+    panelOpen: hasPanel,
     focusMode,
     desktop: !narrow,
   });
   const { sidebarOpen, closeOverlay } = layout;
-  useReadingAnchor(bodyTextareaRef, `${id}:${activeId}`, !loading && !isPreviewMode);
+  useReadingAnchor(bodyTextareaRef, `${id}:${activeId}`, !loading && editorChapterId === activeId && !isPreviewMode,
+    `${editorSettings.font}:${lineHeightId}:${bodyFontSizePx}:${typewriterMode}`);
   const reviewParts = useMemo(() => previewResult ? reviewSegments(preGenerateSnapshotRef.current.content, normalizeBodyParagraphIndent(previewResult.content)) : [], [previewResult]);
   const locateReviewChange = (index: number) => {
     setActiveReviewChange(index); setReviewView("diff");
     if (narrow) setRightTool(null);
   };
-  const handleDrawerClose = useCallback(() => setRightTool(null), []);
+  const savedChapter = chapters.find(c => c.id === editorChapterId);
+  useEffect(() => {
+    if (!user || !loadedChapter(savedChapter)) return;
+    rememberExcerpt(user.id, savedChapter);
+    return () => rememberExcerpt(user.id, savedChapter);
+  }, [user?.id, savedChapter]);
+
+  useEffect(() => {
+    setReading(false);
+  }, [activeId, isPreviewMode, busy]);
+  useLayoutEffect(() => {
+    const viewer = readingRef.current;
+    const input = bodyTextareaRef.current;
+    if (!reading || !viewer || !input) return;
+    viewer.scrollTop = input.scrollTop / Math.max(1, input.scrollHeight - input.clientHeight) * (viewer.scrollHeight - viewer.clientHeight);
+  }, [reading]);
+  const closeTypography = () => {
+    setTypeOpen(false);
+    typeButton.current?.focus({ preventScroll: true });
+  };
   const handleOpenSmartWriterPrompt = useCallback((prompt: string) => {
+    setTypeOpen(false);
     setRightTool(null);
     setReferenceOpen(false);
     window.dispatchEvent(new CustomEvent("inkmind:assistant-open", {
@@ -422,7 +458,7 @@ export default function NovelWrite() {
   const summaryRows = useMemo(() => estimateTextareaRows(summary, narrow ? 32 : 78, 3, 9), [summary, narrow]);
 
   useEffect(() => {
-    const onResize = () => setNarrow(window.innerWidth < 900);
+    const onResize = () => { setNarrow(window.innerWidth < 900); if (window.innerWidth > 600) setTyping(false); };
     window.addEventListener("resize", onResize);
     return () => window.removeEventListener("resize", onResize);
   }, []);
@@ -534,17 +570,20 @@ export default function NovelWrite() {
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.isComposing || e.defaultPrevented) return;
       if ((e.ctrlKey || e.metaKey) && e.key === ".") {
         e.preventDefault();
         setFocusMode((v) => !v);
       }
-      if (e.key === "Escape" && focusMode) {
-        setFocusMode(() => false);
+      if (e.key === "Escape" && !e.defaultPrevented) {
+        if (typeOpen) closeTypography();
+        else if (reading) setReading(false);
+        else if (focusMode) setFocusMode(() => false);
       }
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [focusMode, setFocusMode]);
+  }, [focusMode, setFocusMode, typeOpen, reading]);
 
   const hasUnsavedChanges = useMemo(() => {
     if (activeId === null) return false;
@@ -566,6 +605,8 @@ export default function NovelWrite() {
   }, [hasUnsavedChanges, isPreviewMode, busy, previewLoading]);
 
   useEffect(() => {
+    setTypeOpen(false);
+    setTyping(false);
     if (focusMode) {
       setRightTool(null);
       setReferenceOpen(false);
@@ -581,18 +622,15 @@ export default function NovelWrite() {
     const handler = (event: Event) => {
       const open = Boolean((event as CustomEvent<{ open: boolean }>).detail?.open);
       setAssistantOpen(open);
-      if (open) { setRightTool(null); setReferenceOpen(false); }
+      if (open) { setTypeOpen(false); setRightTool(null); setReferenceOpen(false); }
     };
     window.addEventListener("inkmind:assistant-visibility", handler);
     return () => window.removeEventListener("inkmind:assistant-visibility", handler);
   }, []);
 
+  const toolOpen = !!rightTool && !focusMode;
   useEffect(() => {
-    if (rightTool) { setReferenceOpen(false); window.dispatchEvent(new Event("inkmind:assistant-minimize")); }
-  }, [rightTool]);
-
-  useEffect(() => {
-    if (!rightTool || focusMode) return;
+    if (!toolOpen) return;
     const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const panel = commandPanelRef.current;
     panel?.querySelector<HTMLButtonElement>(".write-ai-close")?.focus({ preventScroll: true });
@@ -608,7 +646,7 @@ export default function NovelWrite() {
         opener.focus({ preventScroll: true });
       }
     };
-  }, [rightTool, focusMode]);
+  }, [toolOpen, setRightTool]);
 
   useEffect(() => {
     if (typewriterMode !== "on") return;
@@ -633,6 +671,7 @@ export default function NovelWrite() {
     setLoading(true); setDirectoryError("");
     setErr("");
     setBookDialog(null); setSearchOrigin(null); pendingJump.current = null;
+    setRevisionNote(null); setRevisionChapter(null);
     setLastDeleted(null); setReceipts([]); setCandidate(null); setTyping(false);
     setChapters([]);
     storeActiveId(null);
@@ -827,8 +866,11 @@ export default function NovelWrite() {
     if (previous?.chapterId === activeId) {
       textarea.setSelectionRange(Math.min(previous.start, textarea.value.length), Math.min(previous.end, textarea.value.length));
       textarea.scrollTop = previous.scrollTop;
-      if (jump?.locate) scrollToPassage(textarea, previous.start);
-      if (jump) pendingJump.current = null;
+      if (jump) {
+        if (jump.locate) scrollToPassage(textarea, previous.start);
+        setSelectionRange(previous.end > previous.start ? { start: textarea.selectionStart, end: textarea.selectionEnd } : null);
+        pendingJump.current = null;
+      }
     } else {
       textarea.setSelectionRange(0, 0);
       textarea.scrollTop = 0;
@@ -998,6 +1040,8 @@ export default function NovelWrite() {
     setErr("");
     setRightTool(null);
     window.dispatchEvent(new Event("inkmind:assistant-minimize"));
+    setTypeOpen(false);
+    setReferenceOpen(false);
     setSelectionPanelPos(getSelectionResultAnchor(r));
     setSelectionPanel({ mode, start: r.start, end: r.end, original: sel, text: "", streaming: "" });
     setBusy(true);
@@ -1154,7 +1198,7 @@ export default function NovelWrite() {
   const showSelectionBar =
     Boolean(activeId) &&
     Boolean(selectionRange && selectionRange.start !== selectionRange.end) &&
-    !selectionPanel;
+    !selectionPanel && !reading && !typeOpen && !rightTool && !referenceOpen && !assistantOpen && !isPreviewMode;
 
   useLayoutEffect(() => {
     if (!showSelectionBar && !selectionPanel) {
@@ -1377,10 +1421,9 @@ export default function NovelWrite() {
   }
 
   async function jumpTo(position: WritingPosition, locate: boolean) {
-    setBookDialog(null);
     if (!chaptersRef.current.some(ch => ch.id === position.chapterId)) { setSearchOrigin(null); return false; }
     if (!(await beforeLeave())) return false;
-    closeOverlay(); setTyping(false);
+    setBookDialog(null); closeOverlay(); setTyping(false);
     if (position.chapterId !== activeId) {
       pendingJump.current = { ...position, locate };
       setActiveId(position.chapterId);
@@ -1391,6 +1434,7 @@ export default function NovelWrite() {
         node.setSelectionRange(position.start, position.end);
         node.scrollTop = position.scrollTop;
         if (locate) scrollToPassage(node, position.start);
+        setSelectionRange(position.end > position.start ? { start: node.selectionStart, end: node.selectionEnd } : null);
       }
     }
     return true;
@@ -1398,7 +1442,49 @@ export default function NovelWrite() {
 
   async function searchJump(chapterId: number, start: number, end: number) {
     const origin = searchOrigin ?? currentPosition();
-    if (await jumpTo({ chapterId, start, end, scrollTop: 0 }, true)) setSearchOrigin(origin);
+    const jumped = await jumpTo({ chapterId, start, end, scrollTop: 0 }, true);
+    if (jumped) setSearchOrigin(origin);
+    return jumped;
+  }
+
+  async function inspectNote(note: AuthorAnnotation) {
+    const body = note.chapter_id === activeId ? content : normalizeBodyParagraphIndent((await fetchChapter(id, note.chapter_id)).content);
+    const start = locateAnchor(body, note);
+    if (!await searchJump(note.chapter_id, start ?? 0, start === null ? 0 : start + note.quote.length)) return false;
+    setRevisionChapter(null); setRevisionNote({ note, relink: start === null });
+    return true;
+  }
+  async function actOnRevision() {
+    if (!revisionNote || revisionBusy || revisionNote.note.chapter_id !== editorChapterId) return;
+    setRevisionBusy(true);
+    try {
+      const { note, relink } = revisionNote;
+      if (relink) {
+        if (!selectionRange || !content.slice(selectionRange.start,selectionRange.end).trim()) return;
+        await flushSave();
+        const updated = await reanchorAnnotation(id, note, captureAnchor(content, selectionRange.start, selectionRange.end));
+        setRevisionNote({note: updated, relink: false});
+      } else {
+        await flushSave();
+        await setAnnotationResolved(id, note, true);
+        const rows = await listAnnotations(id);
+        const index = rows.findIndex(r => r.id === note.id);
+        const next = rows.slice(index+1).find(r => !r.resolved) || rows.find(r => !r.resolved);
+        setRevisionNote(null);
+        if (next) await inspectNote(next);
+        else { setNoteSelection(null); setBookDialog("notes"); }
+      }
+    } catch (e) { setErr(apiErrorMessage(e)); } finally { setRevisionBusy(false); }
+  }
+  async function finishFlag() {
+    const ch = chapters.find(c => c.id === revisionChapter);
+    if (!ch) return;
+    setRevisionBusy(true);
+    try {
+      await flushSave();
+      mergeDirectory(await placeChapter(id, ch.id, { volume: ch.volume, needs_revision: false }));
+      setRevisionChapter(null); setNoteSelection(null); setBookDialog("notes");
+    } catch (e) { setErr(apiErrorMessage(e)); } finally { setRevisionBusy(false); }
   }
 
   async function bringBackChapter(chapterId: number) {
@@ -1550,7 +1636,7 @@ export default function NovelWrite() {
 
   function toggleVersionsPanel() {
     if (activeId === null) return;
-    setRightTool((prev) => (prev === "versions" ? null : "versions"));
+    setRightTool(rightTool === "versions" ? null : "versions");
     setErr("");
   }
 
@@ -1731,7 +1817,7 @@ export default function NovelWrite() {
       if (result.preview) {
         setIsPreviewMode(true);
         setReviewRejected(new Set());
-        setReviewTitle(true); setReviewSummary(true); setReviewView("draft"); setActiveReviewChange(-1);
+        setReviewTitle(true); setReviewSummary(true); setReviewView("diff"); setActiveReviewChange(-1);
         setPreviewResult(result.preview);
         setReviewedDraft(normalizeBodyParagraphIndent(result.preview.content));
         request.complete(normalizeBodyParagraphIndent(result.preview.content), true);
@@ -1918,7 +2004,7 @@ export default function NovelWrite() {
       bodyStreamingRef.current = true;
       const preview = await previewChapterRevision(nid, activeId, instruction, preferredLlm, mode, request.options);
       if (!request.isCurrent()) return;
-      setPreviewResult(preview); setIsPreviewMode(true); setReviewRejected(new Set()); setReviewTitle(true); setReviewSummary(true); setReviewView("draft"); setActiveReviewChange(-1);
+      setPreviewResult(preview); setIsPreviewMode(true); setReviewRejected(new Set()); setReviewTitle(true); setReviewSummary(true); setReviewView("diff"); setActiveReviewChange(-1);
       const draft = normalizeBodyParagraphIndent(preview.content);
       setReviewedDraft(draft); request.complete(draft, true);
       setRightTool(narrow ? null : "generate");
@@ -2024,12 +2110,18 @@ export default function NovelWrite() {
     if (node) window.dispatchEvent(new Event("inkmind:assistant-dock-ready"));
   }, []);
 
-  if (directoryError) return <div role="alert">{directoryError} <button className="btn btn-ghost" onClick={() => setDirectoryRetry(n => n + 1)}>{t("management_retry")}</button></div>;
-  if (activeId && editorChapterId !== activeId && loadError) {
-    return <div role="alert">{loadError} <button className="btn btn-ghost" onClick={() => setChapterRetry(n => n + 1)}>{t("management_retry")}</button></div>;
-  }
-  if (loading || (activeId !== null && editorChapterId !== activeId)) {
-    return <p className="muted">{t("write_loading_chapters")}</p>;
+  const loadingChapter = activeId !== null && editorChapterId !== activeId;
+  if (directoryError || loading || loadingChapter) {
+    const problem = directoryError || (loadingChapter && loadError);
+    return <div className="desk-loading">
+      <Link to="/">{t("workspace_library")}</Link>
+      {problem ? <div role="alert">
+        {problem} <button className="btn btn-ghost" onClick={() => {
+          if (directoryError) setDirectoryRetry(n => n + 1);
+          else setChapterRetry(n => n + 1);
+        }}>{t("management_retry")}</button>
+      </div> : <p role="status" className="muted">{t("write_loading_chapters")}</p>}
+    </div>;
   }
 
   const generationModelLabel = modelSelection?.generationModel || t("ai_settings_not_configured");
@@ -2048,43 +2140,136 @@ export default function NovelWrite() {
     ? (evaluatePanelPos ?? getEvaluatePanelDefaultPos())
     : null;
 
-  const mobileActions = [
+  const aiActions = [
     { key: "generate", label: t("write_ai_quick_generate"), disabled: !hasLlm || busy, onClick: () => setRightTool("generate") },
     { key: "rewrite", label: t("write_ai_quick_rewrite"), disabled: !hasLlm || busy || !hasBody, onClick: () => setRightTool("rewrite") },
     { key: "append", label: t("write_ai_quick_continue"), disabled: !hasLlm || busy, onClick: () => setRightTool("append") },
     { key: "check", label: t("write_ai_quick_check"), disabled: !hasLlm || busy || !hasBody, onClick: () => void onRunEvaluate() },
     { key: "naming", label: t("write_ai_naming"), disabled: !hasLlm || busy, onClick: () => setRightTool("naming") },
+  ];
+  const mobileActions = [
+    ...aiActions,
+    { key: "assistant", label: t("write_ai_quick_ask"), onClick: () => handleOpenSmartWriterPrompt("") },
     { key: "search", label: t("book_search"), onClick: () => setBookDialog("search") },
-    { key: "references", label: t("reference_title"), onClick: () => setReferenceOpen(true) },
+    { key: "references", label: t("reference_title"), onClick: () => {
+      setRightTool(null); setTypeOpen(false); setReferenceOpen(true);
+      window.dispatchEvent(new Event("inkmind:assistant-minimize"));
+    } },
   ];
   const mobileTools = <Dropdown trigger={["click"]} menu={{ items: mobileActions, onClick: () => setTyping(false) }}>
-    <button type="button" className="btn btn-ghost mobile-tools-trigger">{t("write_tools")}</button>
+    <button type="button" className="btn btn-ghost mobile-tools-trigger" aria-label={t("write_tools")}><ThunderboltOutlined /></button>
   </Dropdown>;
 
+  const dockResolution = !narrow && !focusMode && rightTool === "generate";
+  const previewResolution = isPreviewMode ? (
+    <div className="write-preview-resolution">
+      <div className="write-preview-resolution__message" role="status" aria-live="polite" aria-atomic="true">
+        <span className="write-preview-resolution__dot" aria-hidden="true" />
+        <span>
+          <strong>{t("write_preview_bar_title")}</strong>
+          <small>{chosenFields.length ? t("ms_will_save").replace("{items}", chosenFields.join(language === "zh" ? "、" : ", ")) : t("inline_finish")}</small>
+        </span>
+      </div>
+      <div className="write-preview-resolution__actions">
+        {(rightTool !== "generate" || focusMode) && <button type="button" className="btn btn-ghost" disabled={previewLoading} onClick={() => {
+          if (focusMode) setFocusMode(() => false);
+          setRightTool("generate");
+        }}>
+          {t("review_workspace")}
+        </button>}
+        <button type="button" className="btn btn-ghost" disabled={previewLoading} onClick={onCancelPreview}>
+          {t("write_discard_preview")}
+        </button>
+        <button type="button" className="btn btn-primary" disabled={previewLoading} onClick={() => void onConfirmPreview()}>
+          {previewLoading ? t("write_saving") : chosenFields.length ? t("ms_save") : t("inline_finish")}
+        </button>
+      </div>
+    </div>
+  ) : null;
+  const pinned = aiActions.find(item => item.key === editorSettings.shortcut);
+  const aiVisible = !!rightTool && rightTool !== "versions";
+  const typographyButton = (
+    <button ref={typeButton} aria-label={t("write_editor_settings")} title={t("write_editor_settings")} aria-expanded={typeOpen}
+      aria-controls={typeOpen ? "desk-typography" : undefined} onClick={() => {
+        setTypeOpen(v => !v); setRightTool(null); setReferenceOpen(false);
+        window.dispatchEvent(new Event("inkmind:assistant-minimize"));
+      }}>
+      <span className="desk-aa" aria-hidden="true">Aa</span><span className="workspace-label">{t("desk_type")}</span>
+    </button>
+  );
+  const workspaceTop = focusMode ? (
+    <div className="desk-focus-header">
+      {!isPreviewMode && typographyButton}
+      <button onClick={() => setFocusMode(false)}><FullscreenExitOutlined />{t("write_exit_focus_mode_esc")}</button>
+    </div>
+  ) : (
+    <WorkspaceHeader novel={novel} onOpen={layout.toggleSidebar} collapsed={!sidebarOpen} sidebarId="write-chapter-pane" autoCollapsed={!narrow && layout.autoCollapsed}>
+      {!isPreviewMode && typographyButton}
+      <button className="desk-focus" title={t("write_focus_mode_shortcut")} aria-label={t("write_focus_mode")} onClick={() => setFocusMode(true)}>
+        <FullscreenOutlined /><span className="workspace-label">{t("desk_focus")}</span>
+      </button>
+      {!isPreviewMode && <>
+        <button className="desk-reference" aria-label={t("reference_title")} title={t("reference_title")} aria-expanded={referenceOpen} onClick={() => {
+          setTypeOpen(false); setReferenceOpen(v => !v); setRightTool(null);
+          window.dispatchEvent(new Event("inkmind:assistant-minimize"));
+        }}><ReadOutlined /><span className="workspace-label">{t("desk_references")}</span></button>
+        <button className="desk-assistant" title={t("write_ai_quick_ask")} aria-label={t("write_ai_quick_ask")} aria-expanded={assistantOpen}
+          onClick={() => assistantOpen ? window.dispatchEvent(new Event("inkmind:assistant-minimize")) : handleOpenSmartWriterPrompt("")}><RobotOutlined /></button>
+        {pinned && activeId && <button className="desk-pinned" onClick={pinned.onClick} disabled={pinned.disabled}>{pinned.label}</button>}
+        {activeId && <button aria-label={t("desk_ai")} className="desk-ai" title={t("desk_ai")} aria-expanded={aiVisible} disabled={!aiVisible && (!hasLlm || busy)}
+          onClick={() => setRightTool(aiVisible ? null : "generate")}>
+          <ThunderboltOutlined /><span className="workspace-label">{t("desk_ai")}</span><DownOutlined />
+        </button>}
+      </>}
+    </WorkspaceHeader>
+  );
+
   return (
-    <div className={`write-shell write-layout write-theme--${theme}${typing && narrow && !focusMode ? " is-typing" : ""}${isPreviewMode ? " is-reviewing" : ""}${focusMode ? " write-focus-mode" : ""}${layout.overlay ? " write-layout--sidebar-overlay" : ""}${layout.resizing ? " write-layout--resizing" : ""}`} style={layout.style}>
+    <div ref={layout.stageRef} className={`write-shell write-layout write-theme--${theme}${typing && narrow && !focusMode ? " is-typing" : ""}${isPreviewMode ? " is-reviewing" : ""}${focusMode ? " write-focus-mode" : ""}${layout.overlay ? " write-layout--sidebar-overlay" : ""}${layout.resizing ? " write-layout--resizing" : ""}`} style={{
+      ...layout.style,
+      "--manuscript-font": editorSettings.font === "sans" ? "var(--font-ui)" : "var(--paper-title-font)",
+      "--manuscript-gap": `${editorSettings.paragraphGap}px`,
+    } as React.CSSProperties}>
+      <WorkspaceSidebar id="write-chapter-pane" novel={novel} hidden={!sidebarOpen} count={chapters.length} onClose={layout.toggleSidebar}>
+        <ChapterSidebar
+          chapters={chapters}
+          preferenceKey={user ? sessionKey(user.id, id) + ":volumes" : undefined}
+          activeId={activeId}
+          sidebarOpen={sidebarOpen}
+          onSelectChapter={selectChapter}
+          onOrganize={() => setBookDialog("organize")} onNotes={() => { setNoteSelection(null); setBookDialog("notes"); closeOverlay(); }}
+          onSearch={() => { closeOverlay(); setBookDialog("search"); }} onTrash={() => { closeOverlay(); setBookDialog("trash"); }}
+          onAddChapter={onAddChapter}
+          onDeleteChapter={onDeleteChapterById}
+          disabled={busy || isPreviewMode || previewLoading || versionActionLoading || Boolean(recoveryDraft)}
+          selectionDisabled={busy || previewLoading || versionActionLoading || Boolean(recoveryDraft)}
+        />
+      </WorkspaceSidebar>
+      {!narrow && sidebarOpen && !layout.overlay && <WritingPaneResizeHandle pane="chapters" layout={layout} />}
+      <div className="workspace-document">
+      {!(typing && narrow && !focusMode) && workspaceTop}
       {modalContextHolder}
       {conflict && <ConflictReview key={conflict.server.revision} conflict={conflict} open={compareOpen} onCancel={() => setCompareOpen(false)} onSave={saveMerged} />}
       {conflict && !compareOpen && <div className="writer-notice" role="alert">{t("ms_conflict")} <button onClick={() => setCompareOpen(true)}>{t("ms_compare")}</button></div>}
       {bookDialog === "organize" && activeId && <ChapterOrganizer novelId={id} initialId={activeId} entries={chapters} onClose={() => setBookDialog(null)} onSave={mergeDirectory} />}
-      {bookDialog === "notes" && <AuthorNotes novelId={id} entries={chapters} selection={noteSelection} onClose={() => setBookDialog(null)} onJump={async note => {
-        const body = note.chapter_id === activeId ? content : normalizeBodyParagraphIndent((await fetchChapter(id, note.chapter_id)).content);
-        const start = locateAnchor(body, note);
-        if (start === null) return false;
-        await searchJump(note.chapter_id, start, start + note.quote.length);
-        return true;
+      {bookDialog === "notes" && <AuthorNotes novelId={id} entries={chapters} selection={noteSelection} onClose={() => setBookDialog(null)} onJump={inspectNote} onChapter={async cid => {
+        if (await searchJump(cid, 0, 0)) { setRevisionNote(null); setRevisionChapter(cid); }
       }} />}
-      {bookDialog === "search" && <BookSearch novelId={id} activeChapter={{ id: editorChapterId, title, content }} onClose={() => setBookDialog(null)} onJump={(cid, start, end) => void searchJump(cid, start, end)} />}
+      {bookDialog === "search" && <BookSearch novelId={id} entries={chapters} activeChapter={{ id: editorChapterId, title, content }} onClose={() => setBookDialog(null)} onJump={(cid, start, end) => void searchJump(cid, start, end)} />}
       {bookDialog === "trash" && <ChapterTrash novelId={id} onClose={() => setBookDialog(null)} onRestore={bringBackChapter} />}
       {lastDeleted !== null && <div className="writer-notice" role="status">{t("trash_done")} <button onClick={() => void bringBackChapter(lastDeleted).catch(e => setErr(apiErrorMessage(e)))}>{t("trash_undo")}</button>
         <button aria-label={t("write_close")} onClick={() => setLastDeleted(null)}>×</button></div>}
+      {revisionNote && revisionNote.note.chapter_id === editorChapterId && !isPreviewMode && <div className="writer-notice revision-strip"><div><strong>{revisionNote.note.note}</strong><small>{revisionNote.relink ? t("rev_relink_help") : revisionNote.note.quote}</small></div>
+        {(revisionNote.relink || !revisionNote.note.resolved) && <button disabled={revisionBusy || (revisionNote.relink && !selectionRange)} onMouseDown={e => e.preventDefault()} onClick={() => void actOnRevision()}>{t(revisionNote.relink ? "rev_relink" : "rev_next")}</button>}
+        <button aria-label={t("write_close")} onClick={() => setRevisionNote(null)}>×</button></div>}
+      {revisionChapter === editorChapterId && revisionChapter && chapters.find(c => c.id === revisionChapter)?.needs_revision && <div className="writer-notice"><span>{t("ms_review_flag")}</span><button disabled={revisionBusy} onClick={() => void finishFlag()}>{t("rev_finish_chapter")}</button><button onClick={() => setRevisionChapter(null)} aria-label={t("write_close")}>×</button></div>}
       {searchOrigin && <div className="writer-notice"><button onClick={() => void jumpTo(searchOrigin, false).then(ok => { if (ok) setSearchOrigin(null); })}>{t("book_back")}</button></div>}
       {receipts.map(task => <TaskReceipt key={task.id} initial={task} onOpen={result => void openTaskResult(result).catch(e => setErr(apiErrorMessage(e)))} onDismiss={() => setReceipts(rows => rows.filter(row => row.id !== task.id))} />)}
       {typing && narrow && !focusMode && <div className="mobile-writing-bar">
         <button className="btn btn-ghost" aria-label={t("write_chapters")} onClick={() => { setTyping(false); layout.toggleSidebar(); }}><MenuOutlined /></button>
         <strong>{title || t("write_untitled_chapter")}</strong>
         {mobileTools}
-        <button className="btn btn-ghost" onClick={() => { setTyping(false); bodyTextareaRef.current?.blur(); }}>{t("write_resume_reading")}</button>
+        <button className="btn btn-ghost" onClick={() => { setTyping(false); bodyTextareaRef.current?.blur(); }} aria-label={t("write_resume_reading")}>{t("desk_done")}</button>
       </div>}
       <Modal
         open={previewLeaveOpen}
@@ -2139,101 +2324,20 @@ export default function NovelWrite() {
         />
       ) : null}
 
-      <div className="write-workspace-toolbar">
-        <EditorSettings
-          settings={editorSettings}
-          sidebarToolsRef={sidebarToolsRef}
-          sidebarOpen={sidebarOpen}
-          sidebarAutoCollapsed={!narrow && layout.autoCollapsed}
-          layoutControls={<WritingLayoutControls layout={layout} />}
-          onToggleSidebar={layout.toggleSidebar}
-          onDrawerClose={handleDrawerClose}
-        />
-        {!focusMode && activeId ? (
-          <div className="write-action-strip">
-            <div className="write-ai-quickbar" aria-label={t("write_ai_quickbar_label")}>
-              <button
-                type="button"
-                className={`write-ai-quickbtn${rightTool === "generate" ? " is-active" : ""}`}
-                aria-pressed={rightTool === "generate"}
-                disabled={!hasLlm || busy}
-                onClick={() => setRightTool("generate")}
-              >
-                <ThunderboltOutlined aria-hidden="true" />
-                {t("write_ai_quick_generate")}
-              </button>
-              <button
-                type="button"
-                className={`write-ai-quickbtn${rightTool === "rewrite" ? " is-active" : ""}`}
-                aria-pressed={rightTool === "rewrite"}
-                disabled={!hasLlm || busy || !hasBody}
-                onClick={() => setRightTool("rewrite")}
-              >
-                <EditOutlined aria-hidden="true" />
-                {t("write_ai_quick_rewrite")}
-              </button>
-              <button
-                type="button"
-                className={`write-ai-quickbtn${rightTool === "append" ? " is-active" : ""}`}
-                aria-pressed={rightTool === "append"}
-                disabled={!hasLlm || busy}
-                onClick={() => setRightTool("append")}
-              >
-                <ForwardOutlined aria-hidden="true" />
-                {t("write_ai_quick_continue")}
-              </button>
-              <button
-                type="button"
-                className="write-ai-quickbtn"
-                disabled={!hasLlm || evaluateBusy || busy || !activeId}
-                onClick={() => void onRunEvaluate()}
-              >
-                <CheckCircleOutlined aria-hidden="true" />
-                {evaluateBusy ? t("write_evaluating") : t("write_ai_quick_check")}
-              </button>
-              <Dropdown trigger={["click"]} menu={{ items: [
-                { key: "naming", label: t("write_ai_naming"), onClick: () => setRightTool("naming"), disabled: !hasLlm || busy },
-              ] }}><button type="button" className="write-ai-quickbtn" aria-label={t("dashboard_more")}><MoreOutlined /></button></Dropdown>
-            </div>
-          </div>
-        ) : null}
-        {!focusMode && <div className="write-workspace-toolbar__actions">
-          {activeId && mobileTools}
-          <button className={`btn btn-ghost${referenceOpen ? " is-active" : ""}`} aria-label={t("reference_title")} aria-expanded={referenceOpen} onClick={() => {
-            setReferenceOpen((v) => !v); setRightTool(null); window.dispatchEvent(new Event("inkmind:assistant-minimize"));
-          }}><ReadOutlined />{t("reference_title")}</button>
-          <button className={`btn btn-ghost write-assistant-trigger${assistantOpen ? " is-active" : ""}`} aria-label={t("write_ai_quick_ask")} aria-expanded={assistantOpen} onClick={() => assistantOpen ? window.dispatchEvent(new Event("inkmind:assistant-minimize")) : handleOpenSmartWriterPrompt("")}><RobotOutlined />{t("write_ai_quick_ask")}</button>
-        </div>}
-      </div>
-      <div ref={layout.stageRef} className={`write-stage${!focusMode && (drawerOpen || assistantOpen || referenceOpen || selectionPanel || (evaluateResult && ai.operation?.kind !== "evaluate")) ? " write-stage--with-panel" : ""}`}>
-      <div className={`write-workspace${sidebarOpen ? " write-workspace--sidebar-open" : ""}`}>
-
-
-        <div id="write-chapter-pane" className="write-chapter-pane" hidden={!sidebarOpen}>
-        <ChapterSidebar
-          chapters={chapters}
-          preferenceKey={user ? sessionKey(user.id, id) + ":volumes" : undefined}
-          activeId={activeId}
-          sidebarOpen={sidebarOpen}
-          onSelectChapter={selectChapter}
-          onOrganize={() => setBookDialog("organize")} onNotes={() => { setNoteSelection(null); setBookDialog("notes"); closeOverlay(); }}
-          onSearch={() => { closeOverlay(); setBookDialog("search"); }} onTrash={() => { closeOverlay(); setBookDialog("trash"); }}
-          onAddChapter={onAddChapter}
-          onDeleteChapter={onDeleteChapterById}
-          disabled={busy || isPreviewMode || previewLoading || versionActionLoading || Boolean(recoveryDraft)}
-          selectionDisabled={busy || previewLoading || versionActionLoading || Boolean(recoveryDraft)}
-        />
-        </div>
-        {!narrow && sidebarOpen && !layout.overlay && <WritingPaneResizeHandle pane="chapters" layout={layout} />}
-
+      <div className={`write-stage${hasPanel ? " write-stage--with-panel" : ""}`}>
+      <div className="write-workspace">
         <div className="write-main write-main--with-rail">
           <div className={`card write-editor-card write-manuscript--${lineWidthId}`}>
             {activeId ? (
               <>
                 <div className="write-editor-header">
                   <div className="write-editor-chapter-row">
-                    <span className="write-editor-chapter-label">{t("write_chapter_number").replace("{number}", String(chapters.findIndex((chapter) => chapter.id === activeId) + 1))}</span>
+                    <span className="write-editor-chapter-label">{t("write_chapter_number").replace("{number}", String(activeIndex + 1))}</span>
                     <div className="write-editor-nav">
+                      <button type="button" className="write-summary-toggle" onClick={() => setSummaryOpen(v => !v)}
+                        aria-expanded={summaryOpen} aria-label={t(summaryOpen ? "write_summary_collapse" : "write_summary_expand")}>
+                        <FileTextOutlined /><span>{t("write_chapter_summary")}</span>
+                      </button>
                       <button
                         type="button"
                         className="write-icon-btn write-nav-btn"
@@ -2260,32 +2364,18 @@ export default function NovelWrite() {
                     <input
                       className="editor-title editor-title--improved"
                       aria-label={t("write_chapter_title_placeholder")}
-                      readOnly={busy || isPreviewMode || Boolean(recoveryDraft || conflict) || versionActionLoading}
+                      readOnly={reading || busy || isPreviewMode || Boolean(recoveryDraft || conflict) || versionActionLoading}
                       value={title}
                       onChange={(e) => setTitle(e.target.value)}
                       placeholder={t("write_chapter_title_placeholder")}
                     />
-                  </div>
-                  <div className="write-editor-subtitle-row">
-                    <div className="write-chapter-meta">
-                      <button
-                        type="button"
-                        className="write-summary-toggle"
-                        onClick={() => setSummaryOpen((v) => !v)}
-                        aria-expanded={summaryOpen}
-                        aria-label={summaryOpen ? t("write_summary_collapse") : t("write_summary_expand")}
-                      >
-                        <svg className={`write-summary-toggle__chevron${summaryOpen ? " is-open" : ""}`} width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M4 5l3 3 3-3" /></svg>
-                        <span className="write-summary-toggle__label">{t("write_chapter_summary")}</span>
-                      </button>
-                    </div>
                   </div>
                   {summaryOpen && (
                     <div className="write-summary-panel">
                       <textarea
                         className="textarea write-summary-textarea"
                         aria-label={t("write_chapter_summary")}
-                        readOnly={busy || isPreviewMode || Boolean(recoveryDraft || conflict) || versionActionLoading}
+                        readOnly={reading || busy || isPreviewMode || Boolean(recoveryDraft || conflict) || versionActionLoading}
                         rows={summaryRows}
                         value={summary}
                         onChange={(e) => setSummary(e.target.value)}
@@ -2302,7 +2392,7 @@ export default function NovelWrite() {
                 {isPreviewMode && previewResult ? <ReviewDocument
                   original={preGenerateSnapshotRef.current.content} draft={reviewedDraft} segments={reviewParts} rejected={reviewRejected}
                   view={reviewView} activeChange={activeReviewChange} disabled={previewLoading} fontSize={bodyFontSizePx}
-                  lineHeight={{ compact: 1.6, normal: 1.85, relaxed: 2, loose: 2.2 }[lineHeightId]}
+                  lineHeight={editorSettings.lineHeight}
                   onChoose={(index, accept) => {
                     const next = new Set(reviewRejected);
                     if (accept) next.delete(index); else next.add(index);
@@ -2312,12 +2402,24 @@ export default function NovelWrite() {
                   onEdit={(text) => { setReviewedDraft(text); ai.replaceText(text); setPreviewResult((preview) => preview ? { ...preview, content: text } : null); setReviewRejected(new Set()); setActiveReviewChange(-1); }}
                 /> : (
                 <div className={`write-body-wrapper write-body-wrapper--${lineWidthId}`}>
-                  <div className="field write-body-field">
+                  <div className={`field write-body-field${reading ? " is-reading" : ""}`}>
+                    {reading && <div className="desk-reading" role="region" ref={readingRef} tabIndex={0} aria-label={t("desk_preview")}
+                      style={{ fontSize: bodyFontSizePx, lineHeight: editorSettings.lineHeight }}>
+                      {content.split(/\n+/).map((line, i) => <p key={i}>{line.trimStart()}</p>)}
+                    </div>}
                     <textarea
                       ref={bodyTextareaRef}
+                      aria-hidden={reading}
+                      tabIndex={reading ? -1 : 0}
                       aria-label={t("write_body_label")}
-                      readOnly={busy || isPreviewMode || Boolean(recoveryDraft || conflict) || versionActionLoading}
-                      onFocus={e => { if (window.innerWidth <= 600 && !e.currentTarget.readOnly) setTyping(true); }}
+                      readOnly={reading || busy || isPreviewMode || Boolean(recoveryDraft || conflict) || versionActionLoading}
+                      onFocus={e => {
+                        if (window.innerWidth <= 600 && !e.currentTarget.readOnly) {
+                          setTypeOpen(false); setReferenceOpen(false); setRightTool(null);
+                          window.dispatchEvent(new Event("inkmind:assistant-minimize"));
+                          setTyping(true);
+                        }
+                      }}
                       onBlur={rememberPosition}
                       onScroll={rememberPosition}
                       className={`textarea editor-body editor-body--line-height-${lineHeightId}${typewriterMode === "on" ? " editor-body--typewriter" : ""}`}
@@ -2333,32 +2435,8 @@ export default function NovelWrite() {
                   </div>
                 </div>
                 )}
-                {isPreviewMode ? (
-                  <div className="write-preview-resolution">
-                    <div className="write-preview-resolution__message" role="status" aria-live="polite" aria-atomic="true">
-                      <span className="write-preview-resolution__dot" aria-hidden="true" />
-                      <span>
-                        <strong>{t("write_preview_bar_title")}</strong>
-                        <small>{chosenFields.length ? t("ms_will_save").replace("{items}", chosenFields.join(language === "zh" ? "、" : ", ")) : t("inline_finish")}</small>
-                      </span>
-                    </div>
-                    <div className="write-preview-resolution__actions">
-                      {(rightTool !== "generate" || focusMode) && <button type="button" className="btn btn-ghost" disabled={previewLoading} onClick={() => {
-                        if (focusMode) setFocusMode(() => false);
-                        setRightTool("generate");
-                      }}>
-                        {t("review_workspace")}
-                      </button>}
-                      <button type="button" className="btn btn-ghost" disabled={previewLoading} onClick={onCancelPreview}>
-                        {t("write_discard_preview")}
-                      </button>
-                      <button type="button" className="btn btn-primary" disabled={previewLoading} onClick={() => void onConfirmPreview()}>
-                        {previewLoading ? t("write_saving") : chosenFields.length ? t("ms_save") : t("inline_finish")}
-                      </button>
-                    </div>
-                  </div>
-                ) : null}
-                <div className="write-editor-footer">
+                {!dockResolution && previewResolution}
+                <div className="write-editor-footer" hidden={isPreviewMode}>
                   <div className="write-editor-status">
                     <WritingSaveStatus status={saveStatus === "saved" && hasUnsavedChanges ? "unsaved" : saveStatus} savedAt={chapters.find((chapter): chapter is Chapter => chapter.id === activeId && loadedChapter(chapter))?.updated_at} preview={isPreviewMode} busy={busy} />
                     {saveStatus === "error" && !busy && !isPreviewMode && (
@@ -2368,18 +2446,16 @@ export default function NovelWrite() {
                     )}
                     <span className="write-meta-word-stat">{wordCountText}</span>
                   </div>
-                  {focusMode ? (
-                    <button type="button" className="btn btn-ghost write-exit-focus-btn" onClick={() => setFocusMode(() => false)}>
-                      {t("write_exit_focus_mode_esc")}
-                    </button>
-                  ) : (
+                  {reading ? (
+                    <button className="desk-read-btn" onClick={() => setReading(false)}>{t("desk_preview_exit")}</button>
+                  ) : !focusMode && (
                     <button
                       type="button"
                       className={`write-history-btn${rightTool === "versions" ? " is-active" : ""}`}
                       disabled={!activeId}
                       onClick={toggleVersionsPanel}
                     >
-                      {t("write_tool_versions")}
+                      <HistoryOutlined /> {t("write_version_versions")}
                     </button>
                   )}
                 </div>
@@ -2391,7 +2467,11 @@ export default function NovelWrite() {
         </div>
       </div>
 
-      {!narrow && !focusMode && (drawerOpen || assistantOpen || referenceOpen || selectionPanel || (evaluateResult && ai.operation?.kind !== "evaluate")) && <WritingPaneResizeHandle pane="tools" layout={layout} />}
+      {!narrow && hasPanel && <WritingPaneResizeHandle pane="tools" layout={layout} />}
+      {typeOpen && <EditorSettings settings={editorSettings} layoutControls={<WritingLayoutControls layout={layout} />}
+        onClose={closeTypography} reading={reading} onRead={!activeId || busy || isPreviewMode ? undefined : () => {
+          setReading(v => !v); if (narrow) closeTypography();
+        }} />}
 
       {!focusMode && drawerOpen && rightTool && (
         <div
@@ -2408,14 +2488,19 @@ export default function NovelWrite() {
           <div className="write-ai-drawer-head" onPointerDown={handleCommandPanelDragStart}>
             <div className="write-ai-drawer-titleblock">
               {rightTool === "versions" && <span className="write-ai-drawer-eyebrow">{t("write_ai_panel_eyebrow")}</span>}
-              <strong>{drawerTitle}</strong>
+              <strong>{!isPreviewMode && rightTool !== "versions" ? t("desk_ai") : drawerTitle}</strong>
               {rightTool === "versions" ? <small>{t("write_version_desc")}</small> : null}
             </div>
-            <button type="button" className="write-ai-close btn btn-ghost" onClick={() => setRightTool(null)}>
-              {t("write_close")}
+            <button type="button" className="write-ai-close btn btn-ghost" aria-label={t("write_close")} onClick={() => setRightTool(null)}>
+              <CloseOutlined />
             </button>
           </div>
-          {rightTool !== "versions" && <div className="write-command-context">
+          {!isPreviewMode && rightTool !== "versions" && <div role="group" aria-label={t("write_ai_quickbar_label")} className="desk-commands">
+            {aiActions.map(action => <button type="button" key={action.key} aria-pressed={rightTool === action.key} disabled={action.disabled} onClick={action.onClick}>
+              {action.key === "check" && evaluateBusy ? t("write_evaluating") : action.key === "naming" ? t("desk_names") : action.label}
+            </button>)}
+          </div>}
+          {!isPreviewMode && rightTool !== "versions" && <div className="write-command-context">
             <span>{rightTool === "naming" ? t("write_scope_reference") : rightTool === "generate" && generateTab === "batch" ? t("write_batch_chapters") : t(rightTool === "append" ? "write_scope_append" : "write_scope_chapter").replace("{title}", title || t("novel_untitled"))}</span>
             <span>{t("ai_settings_model")}: {generationModelLabel}</span>
           </div>}
@@ -2452,7 +2537,6 @@ export default function NovelWrite() {
                   </div>
                 ) : null}
 
-                <TargetWordCount defaultCount={user?.default_chapter_word_count ?? DEFAULT_TARGET_WORD_COUNT} value={targetWordCount} onChange={setTargetWordCount} disabled={busy} perChapter={generateTab === "batch"} />
 
                 {generateTab === "single" ? (
                   <>
@@ -2461,7 +2545,7 @@ export default function NovelWrite() {
                         <label htmlFor="write-ai-chapter-summary">{t("write_chapter_summary")}</label>
                         <button
                           type="button"
-                          className={`write-summary-inspire-btn${showSingleInspireCta ? " write-summary-inspire-btn--with-text" : ""}`}
+                          className="write-summary-inspire-btn write-summary-inspire-btn--with-text"
                           title={t("write_summary_inspire_tooltip")}
                           aria-label={t("write_summary_inspire_aria")}
                           disabled={!hasLlm || summaryInspireBusy}
@@ -2485,7 +2569,7 @@ export default function NovelWrite() {
                               />
                             </svg>
                           )}
-                          {showSingleInspireCta ? <span>{t("write_generate_summary_inspire")}</span> : null}
+                          <span>{t(showSingleInspireCta ? "write_generate_summary_inspire" : "desk_find_inspiration")}</span>
                         </button>
                       </div>
                       <textarea
@@ -2497,6 +2581,7 @@ export default function NovelWrite() {
                         placeholder={t("write_summary_placeholder")}
                       />
                     </div>
+                    <TargetWordCount defaultCount={user?.default_chapter_word_count ?? DEFAULT_TARGET_WORD_COUNT} value={targetWordCount} onChange={setTargetWordCount} disabled={busy} perChapter={false} />
                     <details className="write-generate-advanced">
                       <summary><span>{t("write_advanced_options")}{singleGenerateLockTitle ? ` · ${t("write_custom_title")}` : ""}</span></summary>
                       <div className="write-generate-advanced__content">
@@ -2645,6 +2730,7 @@ export default function NovelWrite() {
                         placeholder={t("write_batch_summary_placeholder")}
                       />
                     </div>
+                    <TargetWordCount defaultCount={user?.default_chapter_word_count ?? DEFAULT_TARGET_WORD_COUNT} value={targetWordCount} onChange={setTargetWordCount} disabled={busy} perChapter />
                     <fieldset className="write-generate-delivery" disabled={busy}>
                       <legend className="sr-only">{t("write_generate_mode")}</legend>
                       {(["foreground", "background"] as const).map((mode) => (
@@ -2942,10 +3028,11 @@ export default function NovelWrite() {
               </div>
             ) : null}
           </div>
+          {dockResolution && previewResolution}
         </div>
       )}
 
-      {!focusMode && !assistantOpen && !referenceOpen && !rightTool && !selectionPanel && evaluateResult && ai.operation?.kind !== "evaluate" && evaluatePanelPosition ? (
+      {!typeOpen && !focusMode && !assistantOpen && !referenceOpen && !rightTool && !selectionPanel && evaluateResult && ai.operation?.kind !== "evaluate" && evaluatePanelPosition ? (
         <div
           ref={evaluatePanelRef}
           className={`write-evaluate-panel${evaluatePanelDragging ? " is-dragging" : ""}`}
@@ -3001,8 +3088,9 @@ export default function NovelWrite() {
         </div>
       ) : null}
 
-      {showSelectionBar && selectionMenuPos ? (
+      {showSelectionBar && !(revisionNote?.relink && revisionNote.note.chapter_id === activeId) && selectionMenuPos ? (
         <SelectionFloatMenu
+          editorRef={bodyTextareaRef}
           top={selectionMenuPos.top}
           left={selectionMenuPos.left}
           busy={busy}
@@ -3012,7 +3100,7 @@ export default function NovelWrite() {
         />
       ) : null}
 
-      {!focusMode && !assistantOpen && !referenceOpen && !rightTool && selectionPanel && selectionPanelPosition ? (
+      {!typeOpen && !focusMode && !assistantOpen && !referenceOpen && !rightTool && selectionPanel && selectionPanelPosition ? (
         <div
           ref={selectionPanelRef}
           className={`write-selection-result-float${selectionPanelDragging ? " is-dragging" : ""}`}
@@ -3069,7 +3157,13 @@ export default function NovelWrite() {
         </div>
       ) : null}
       <div ref={assistantDockRef} id="write-assistant-dock" className="write-assistant-dock" hidden={!assistantOpen || focusMode} />
-      {novel && user && <ReferencePanel key={`${user.id}:${id}`} novel={novel} userId={user.id} open={referenceOpen && !focusMode} onClose={() => setReferenceOpen(false)} />}
+      {novel && user && <ReferencePanel key={`${user.id}:${id}`} novel={novel} userId={user.id} chapter={editorChapterId} entries={chapters} onMention={async hit => {
+        const text = normalizeBodyParagraphIndent((await fetchChapter(id, hit.chapter_id)).content);
+        const found = passagePosition(text, hit.match, hit.occurrence);
+        if (!found) throw Error(t("ms_gone"));
+        if (await searchJump(hit.chapter_id, found.start, found.end)) setReferenceOpen(false);
+      }} open={referenceOpen && !focusMode} onClose={() => setReferenceOpen(false)} />}
+      </div>
       </div>
     </div>
   );

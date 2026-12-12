@@ -1,5 +1,5 @@
 import { type CSSProperties, type ReactNode, useMemo } from "react";
-import { Layout, Button, Space, Typography, Dropdown, Avatar } from "antd";
+import { Layout, Button, Typography, Dropdown, Avatar } from "antd";
 import {
   UserOutlined,
   ArrowLeftOutlined,
@@ -86,6 +86,56 @@ export default function AppHeader({
 }: AppHeaderProps) {
   const nav = useNavigate();
   const location = useLocation();
+  const { t } = useI18n();
+  const colors = useHeaderTheme();
+
+  const backButton = back && (
+    <Button type="text" className="app-header__back" icon={<ArrowLeftOutlined />} onClick={back.onClick} aria-label={back.label}>
+      {back.label}
+    </Button>
+  );
+
+  return (
+    <Header
+      className={`app-header${showNavigation ? " app-header--navigation" : ""}`}
+      style={{
+        padding,
+        background: colors.headerBg,
+        borderBottom: `1px solid ${colors.headerBorder}`,
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "space-between",
+        minHeight: height,
+        height: "auto",
+        transition: "background-color 0.3s ease, border-color 0.3s ease",
+        ...headerStyle,
+      }}
+    >
+      <div className="app-header__left">
+        {backButton}
+        {showNavigation ? <>
+          <Button type="text" className="app-header__brand" onClick={() => nav("/")}><BookOutlined aria-hidden="true" />{t("app_name")}</Button>
+          <nav className="app-header__navigation" aria-label={t("ui_navigation")}>
+            {[
+              ["/", "ui_library"], ["/tasks", "ui_tasks"], ["/usage", "ui_usage"], ["/settings", "nav_ai_settings"],
+            ].map(([path, label]) => <Button key={path} type="text" aria-current={location.pathname === path ? "page" : undefined}
+              onClick={() => nav(path)}>{t(label)}</Button>)}
+          </nav>
+        </> : leftContent}
+      </div>
+
+      <div className="app-header__actions">
+        {extraActions}
+        {showAssistant && <AssistantEntry />}
+
+        <AccountControls showAccountMenu={showAccountMenu} disabledMenuItem={disabledMenuItem} onLogout={onLogout} />
+      </div>
+    </Header>
+  );
+}
+
+export function AccountControls({ showAccountMenu = true, disabledMenuItem, onLogout }: Pick<AppHeaderProps, "showAccountMenu" | "disabledMenuItem" | "onLogout">) {
+  const nav = useNavigate();
   const { user, logout } = useAuth();
   const { theme, setTheme } = useTheme();
   const { t, isZh, setLanguage } = useI18n();
@@ -159,128 +209,88 @@ export default function AppHeader({
     ];
   }, [user?.is_admin, disabledMenuItem, t, nav, onLogout, logout, beforeLeave]);
 
-  const backButton = back && (
-    <Button type="text" className="app-header__back" icon={<ArrowLeftOutlined />} onClick={back.onClick} aria-label={back.label}>
-      {back.label}
-    </Button>
-  );
+  return <>
+    <Dropdown menu={{ items: languageMenuItems }} placement="bottomRight" trigger={["click"]}>
+      <Button
+        type="text"
+        className="app-header__preference"
+        icon={<GlobalOutlined />}
+        size="large"
+        style={{ color: colors.textColor, transition: "color 0.3s ease" }}
+      >
+        {isZh ? "中文" : "EN"}
+      </Button>
+    </Dropdown>
 
-  return (
-    <Header
-      className={`app-header${showNavigation ? " app-header--navigation" : ""}`}
-      style={{
-        padding,
-        background: colors.headerBg,
-        borderBottom: `1px solid ${colors.headerBorder}`,
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "space-between",
-        minHeight: height,
-        height: "auto",
-        transition: "background-color 0.3s ease, border-color 0.3s ease",
-        ...headerStyle,
-      }}
-    >
-      <div className="app-header__left">
-        {backButton}
-        {showNavigation ? <>
-          <Button type="text" className="app-header__brand" onClick={() => nav("/")}><BookOutlined aria-hidden="true" />{t("app_name")}</Button>
-          <nav className="app-header__navigation" aria-label={t("ui_navigation")}>
-            {[
-              ["/", "ui_library"], ["/tasks", "ui_tasks"], ["/usage", "ui_usage"], ["/settings", "nav_ai_settings"],
-            ].map(([path, label]) => <Button key={path} type="text" aria-current={location.pathname === path ? "page" : undefined}
-              onClick={() => nav(path)}>{t(label)}</Button>)}
-          </nav>
-        </> : leftContent}
-      </div>
+    <Button
+      type="text"
+      className="app-header__preference"
+      icon={theme === "dark" ? <MoonOutlined /> : <SunOutlined />}
+      size="large"
+      onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
+      aria-label={theme === "dark" ? t("theme_light") : t("theme_dark")}
+      style={{ color: colors.textColor, transition: "color 0.3s ease" }}
+    />
 
-      <Space size="middle" className="app-header__actions">
-        {extraActions}
-        {showAssistant && <AssistantEntry />}
-
-        <Dropdown menu={{ items: languageMenuItems }} placement="bottomRight" trigger={["click"]}>
-          <Button
-            type="text"
-            className="app-header__preference"
-            icon={<GlobalOutlined />}
-            size="large"
-            style={{ color: colors.textColor, transition: "color 0.3s ease" }}
-          >
-            {isZh ? "中文" : "EN"}
-          </Button>
-        </Dropdown>
-
-        <Button
-          type="text"
-          className="app-header__preference"
-          icon={theme === "dark" ? <MoonOutlined /> : <SunOutlined />}
-          size="large"
-          onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
-          aria-label={theme === "dark" ? t("theme_light") : t("theme_dark")}
-          style={{ color: colors.textColor, transition: "color 0.3s ease" }}
-        />
-
-        {showAccountMenu && <Dropdown menu={{ items: [
-          ...userMenuItems,
-          { type: "divider" },
-          { key: "language", icon: <GlobalOutlined />, label: t("nav_language"), children: languageMenuItems },
-          { key: "theme", icon: theme === "dark" ? <SunOutlined /> : <MoonOutlined />, label: theme === "dark" ? t("theme_light") : t("theme_dark"), onClick: () => setTheme(theme === "dark" ? "light" : "dark") },
-        ] }} placement="bottomRight" trigger={["click"]}>
-          <button
-            type="button"
-            aria-label={t("nav_account_menu")}
-            className="user-menu-trigger"
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: "0.5rem",
-              cursor: "pointer",
-              padding: "0.4rem 0.75rem",
-              borderRadius: 8,
-              transition: "background 0.2s",
-            }}
-          >
-            <Avatar
-              size={36}
-              icon={<UserOutlined />}
+    {showAccountMenu && <Dropdown menu={{ items: [
+      ...userMenuItems,
+      { type: "divider" },
+      { key: "language", icon: <GlobalOutlined />, label: t("nav_language"), children: languageMenuItems },
+      { key: "theme", icon: theme === "dark" ? <SunOutlined /> : <MoonOutlined />, label: theme === "dark" ? t("theme_light") : t("theme_dark"), onClick: () => setTheme(theme === "dark" ? "light" : "dark") },
+    ] }} placement="bottomRight" trigger={["click"]}>
+      <button
+        type="button"
+        aria-label={t("nav_account_menu")}
+        className="user-menu-trigger"
+        style={{
+          display: "flex",
+          alignItems: "center",
+          gap: "0.5rem",
+          cursor: "pointer",
+          padding: "0.4rem 0.75rem",
+          borderRadius: 8,
+          transition: "background 0.2s",
+        }}
+      >
+        <Avatar
+          size={36}
+          icon={!user?.display_name && !user?.email ? <UserOutlined /> : undefined}
+          style={{
+            background: colors.primaryColor,
+            transition: "background-color 0.3s ease",
+          }}
+        >
+          {user?.display_name?.charAt(0) || user?.email?.charAt(0)}
+        </Avatar>
+        {!isDesktopApp && (
+          <span className="app-header__user-details" style={{ lineHeight: 1.2 }}>
+            <Text
+              strong
               style={{
-                background: colors.primaryColor,
-                transition: "background-color 0.3s ease",
+                display: "block",
+                color: colors.textColor,
+                fontSize: "0.9rem",
+                transition: "color 0.3s ease",
               }}
             >
-              {user?.display_name?.charAt(0) || user?.email?.charAt(0)}
-            </Avatar>
-            {!isDesktopApp && (
-              <span className="app-header__user-details" style={{ lineHeight: 1.2 }}>
-                <Text
-                  strong
-                  style={{
-                    display: "block",
-                    color: colors.textColor,
-                    fontSize: "0.9rem",
-                    transition: "color 0.3s ease",
-                  }}
-                >
-                  {user?.display_name || user?.email}
-                </Text>
-                {user?.display_name && (
-                  <Text
-                    type="secondary"
-                    style={{
-                      display: "block",
-                      fontSize: "0.75rem",
-                      color: colors.secondaryTextColor,
-                      transition: "color 0.3s ease",
-                    }}
-                  >
-                    {user.email}
-                  </Text>
-                )}
-              </span>
+              {user?.display_name || user?.email}
+            </Text>
+            {user?.display_name && (
+              <Text
+                type="secondary"
+                style={{
+                  display: "block",
+                  fontSize: "0.75rem",
+                  color: colors.secondaryTextColor,
+                  transition: "color 0.3s ease",
+                }}
+              >
+                {user.email}
+              </Text>
             )}
-          </button>
-        </Dropdown>}
-      </Space>
-    </Header>
-  );
+          </span>
+        )}
+      </button>
+    </Dropdown>}
+  </>;
 }

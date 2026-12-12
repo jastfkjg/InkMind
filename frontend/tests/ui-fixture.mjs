@@ -98,6 +98,22 @@ createServer(async (req, res) => {
   const currentChapters = chapterStore.get(novelId) || [];
   const route = path.replace(/^\/novels\/\d+/, '/novels/current');
   if (route === '/novels/current') { if (req.method === 'PATCH') { if (failSaves) { json({ detail: '测试网络错误：请重试' }, 503); return; } Object.assign(currentNovel, body); } if (req.method === 'DELETE') { novels.splice(novels.indexOf(currentNovel), 1); chapterStore.delete(novelId); json({}); return; } json(currentNovel); return; }
+  if (route === '/novels/current/chapters/search') {
+    const params = new URL(req.url, 'http://127.0.0.1').searchParams;
+    const query = params.get('q').toLowerCase();
+    const hits = [];
+    for (const row of currentChapters.filter(c => c.id !== Number(params.get('exclude')))) {
+      const text = row.content.toLowerCase();
+      let start = 0, occurrence = 0, at;
+      while (query && (at = text.indexOf(query, start)) >= 0) {
+        start = at + query.length;
+        hits.push({ chapter_id:row.id, occurrence:occurrence++, before:row.content.slice(Math.max(0, at-32),at), match:row.content.slice(at,start), after:row.content.slice(start,start+55) });
+      }
+    }
+    const offset = Number(params.get('offset') || 0);
+    json({ hits:hits.slice(offset,offset+40), more:hits.length>offset+40 }); return;
+  }
+  if (route.endsWith('/references')) { json([]); return; }
   if (route === '/novels/current/chapters/directory') {
     json(currentChapters.map(({ id, title, sort_order }) => ({ id, title, sort_order, volume: '', needs_revision: false }))); return;
   }

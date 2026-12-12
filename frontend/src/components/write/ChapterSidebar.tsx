@@ -1,5 +1,5 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { PlusOutlined, SearchOutlined, OrderedListOutlined, CommentOutlined } from "@ant-design/icons";
+import { DeleteOutlined, EditOutlined, PlusOutlined, SearchOutlined, OrderedListOutlined, CommentOutlined } from "@ant-design/icons";
 import { useI18n } from "@/i18n";
 import type { ChapterEntry } from "@/types";
 
@@ -19,6 +19,12 @@ interface ChapterSidebarProps {
   selectionDisabled?: boolean;
 }
 
+function directoryTitle(title: string, number: number) {
+  // Imported headings often already include their original number. Keep it visible after a reorder.
+  const match = /^(?:第\s*([0-9０-９]+)\s*[章回节]|chapter\s+(\d+))\s*[·:：、—-]?\s*(.+)$/i.exec(title);
+  return match && Number((match[1] || match[2]).normalize("NFKC")) === number ? match[3] : title;
+}
+
 function ChapterSidebar({
   chapters,
   activeId, preferenceKey,
@@ -30,6 +36,7 @@ function ChapterSidebar({
   selectionDisabled = disabled,
 }: ChapterSidebarProps) {
   const { t } = useI18n();
+  const [searchOpen, setSearchOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [collapsed, setCollapsed] = useState<Set<string>>(() => {
     try { return new Set(preferenceKey ? JSON.parse(localStorage.getItem(preferenceKey) || "[]") : []); }
@@ -60,18 +67,20 @@ function ChapterSidebar({
     <aside className={`write-left-sidebar${sidebarOpen ? " is-open" : ""}`} aria-label={t("write_chapters")}>
       <div className="write-left-inner card">
         <div className="write-left-head">
-          <div className="write-chapter-heading"><strong>{t("write_chapters")}</strong><span className="write-chapter-count">{chapters.length}</span></div>
+          <div className="write-chapter-heading"><strong>{t("desk_directory")}</strong></div>
+          <button type="button" aria-expanded={searchOpen} aria-label={t("write_search_chapters")} title={t("write_search_chapters")}
+            onClick={() => { setSearchOpen(v => !v); setQuery(""); }}><SearchOutlined /></button>
           <button className="btn btn-ghost chapter-organize" disabled={disabled || !chapters.length} onClick={onOrganize} aria-label={t("ms_organize")} title={t("ms_organize")}><OrderedListOutlined aria-hidden="true" /></button>
           <button type="button" disabled={disabled} className="btn btn-ghost write-chapter-add-btn" title={t("write_new_chapter")} aria-label={t("write_new_chapter")} onClick={(e) => { e.stopPropagation(); void onAddChapter(); }}>
             <PlusOutlined aria-hidden="true" />
           </button>
         </div>
-        <div className="write-chapter-search-field">
+        {searchOpen && <div className="write-chapter-search-field">
           <SearchOutlined aria-hidden="true" />
-          <input className="input write-chapter-search" type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t("write_search_chapters")} aria-label={t("write_search_chapters")} />
-        </div>
-        <button type="button" className="chapter-search-book" disabled={selectionDisabled} onClick={onSearch}><SearchOutlined aria-hidden="true" /> {t("book_search")}</button>
+          <input autoFocus className="input write-chapter-search" type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t("write_search_chapters")} aria-label={t("write_search_chapters")} />
+        </div>}
         {(onlyFlagged || chapters.some(c => c.needs_revision)) && <label className="chapter-flag-filter"><input type="checkbox" checked={onlyFlagged} onChange={e => setOnlyFlagged(e.target.checked)} /> {t("ms_only_flag")}</label>}
+        {onlyFlagged && <button className="chapter-search-book" onClick={onNotes}>{t("rev_list")}</button>}
         <div ref={listRef} className="chapter-list stack-sm">
           {chapters.length === 0 ? (
             <p className="muted write-chapter-empty-hint">
@@ -87,13 +96,16 @@ function ChapterSidebar({
                 <button
                   type="button"
                   disabled={selectionDisabled}
+                  aria-label={`${t("write_chapter_number").replace("{number}", String(idx + 1))} ${directoryTitle(c.title?.trim() || t("write_untitled_chapter"), idx + 1)}${c.needs_revision ? " · " + t("ms_review_flag") : ""}`}
                   aria-current={c.id === activeId ? "page" : undefined}
                   title={c.title?.trim() || t("write_untitled_chapter")}
                   className={`chapter-item${c.id === activeId ? " active" : ""}`}
                   onClick={(e) => { e.stopPropagation(); void onSelectChapter(c.id); }}
                 >
-                  <span className="chapter-item__number">{t("write_chapter_number").replace("{number}", String(idx + 1))}{c.needs_revision && <small className="chapter-flag"> · {t("ms_review_flag")}</small>}</span>
-                  <span className="chapter-item__title">{c.title?.trim() || t("write_untitled_chapter")}</span>
+                  <span className="chapter-item__number">{String(idx + 1).padStart(2, "0")}</span>
+                  <span className="chapter-item__title">{directoryTitle(c.title?.trim() || t("write_untitled_chapter"), idx + 1)}</span>
+                  {c.needs_revision ? <small className="chapter-flag" title={t("ms_review_flag")}>{t("ms_review_flag")}</small>
+                    : c.id === activeId && <EditOutlined aria-hidden="true" />}
                 </button>
                 <button
                   type="button"
@@ -116,8 +128,9 @@ function ChapterSidebar({
           )}
           {chapters.length > 0 && filtered.length === 0 && <p className="muted write-chapter-empty-hint">{t(onlyFlagged && !query ? "ms_no_flag" : "write_search_empty")}</p>}
         </div>
+        <button type="button" className="chapter-search-book" disabled={selectionDisabled} onClick={onSearch}><SearchOutlined aria-hidden="true" /> {t("book_search")}</button>
         <button type="button" className="chapter-search-book chapter-notes" onClick={onNotes} disabled={selectionDisabled}><CommentOutlined aria-hidden="true" /> {t("ms_notes")}</button>
-        <button type="button" className="chapter-trash-button" onClick={onTrash} disabled={disabled}>{t("chapter_trash")}</button>
+        <button type="button" className="chapter-trash-button" onClick={onTrash} disabled={disabled}><DeleteOutlined aria-hidden="true" /> {t("chapter_trash")}</button>
       </div>
     </aside>
   );

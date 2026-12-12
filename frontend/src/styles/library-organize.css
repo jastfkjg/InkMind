@@ -10,10 +10,10 @@
 .dashboard-layout .app-assistant-entry { font-size: 13px; }
 .dashboard-layout .library-content { max-width: 1136px; padding: 36px 28px 64px !important; }
 .dashboard-layout .library-heading { align-items: center; margin-bottom: 28px; gap: 16px; }
-.dashboard-layout .library-heading > div { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.dashboard-layout .library-heading > div:first-child { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
 .dashboard-layout .library-heading h1.ant-typography { margin: 0; color: var(--ink); font: 500 27px/1.4 var(--font-ui); letter-spacing: 0; }
 .dashboard-layout .library-heading .ant-typography-secondary { color: var(--muted); font-size: 13px; }
-.dashboard-layout .library-heading > .ant-btn { height: 40px; padding-inline: 18px; border-radius: 8px; font-size: 14px; box-shadow: none; }
+.dashboard-layout .library-heading-actions > .ant-btn { height: 40px; padding-inline: 18px; border-radius: 8px; font-size: 14px; box-shadow: none; }
 .dashboard-layout .library-content > .ant-alert { margin-bottom: 24px; }
 
 /* One immediate return to the last manuscript, then the complete collection. */
@@ -98,7 +98,7 @@
   .dashboard-layout .library-content { padding: 28px 16px 40px !important; }
   .dashboard-layout .library-heading { margin-bottom: 20px; gap: 12px; }
   .dashboard-layout .library-heading h1.ant-typography { font-size: 28px; }
-  .dashboard-layout .library-heading > .ant-btn { min-height: 44px; padding-inline: 12px; font-size: 13px; }
+  .dashboard-layout .library-heading-actions > .ant-btn { min-height: 44px; padding-inline: 12px; font-size: 13px; }
   .library-recent { gap: 16px; margin-bottom: 24px; padding: 20px; flex-wrap: wrap; }
   .library-recent__main { flex-basis: 100%; }
   .library-recent__main > a { font-size: 24px; }

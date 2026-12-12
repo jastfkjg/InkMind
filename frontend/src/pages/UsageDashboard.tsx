@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState } from "react";
 import {
   Layout,
   Card,
@@ -8,18 +8,15 @@ import {
   Typography,
   Spin,
   Alert,
-  Row,
-  Col,
-  Tag,
   Progress,
 } from "antd";
 import {
   ReloadOutlined,
-  RocketOutlined,
-  InboxOutlined,
-  SendOutlined,
+  ArrowLeftOutlined,
+  BarChartOutlined,
 } from "@ant-design/icons";
 
+import { Link } from "react-router-dom";
 import AppHeader, { useHeaderTheme } from "@/components/AppHeader";
 import PageHeading from "@/components/PageHeading";
 import BillingPanel from "@/components/BillingPanel";
@@ -31,12 +28,7 @@ import { apiErrorMessage, fetchLlmUsage, fetchMyQuota } from "@/api/client";
 import type { LlmUsageSummary, TokenQuotaStatus } from "@/types";
 
 const { Content } = Layout;
-const { Title, Text } = Typography;
-
-function fmtK(value: number | string | undefined): string {
-  const n = typeof value === "number" ? value : 0;
-  return n < 1000 ? String(n) : `${(n / 1000).toFixed(1)}K`;
-}
+const { Text } = Typography;
 
 export default function UsageDashboard() {
   const { t, isZh } = useI18n();
@@ -94,21 +86,6 @@ export default function UsageDashboard() {
     return map[action] ? t(map[action]) : action || "-";
   };
 
-  const getActionTag = (action: string) => {
-    const colorMap: Record<string, string> = {
-      generate: "blue",
-      rewrite: "orange",
-      append: "green",
-      evaluate: "purple",
-      expand: "cyan",
-      polish: "geekblue",
-      naming: "magenta",
-      chat: "gold",
-    };
-    const color = colorMap[action] || "default";
-    return <Tag color={color}>{getActionLabel(action)}</Tag>;
-  };
-
   async function load() {
     setErr("");
     setLoading(true);
@@ -135,9 +112,7 @@ export default function UsageDashboard() {
   const bgColor = colors.bgColor;
   const bgLinear = colors.bgLinear;
   const bgRadial = colors.bgRadial;
-  const textColor = colors.textColor;
   const primaryColor = colors.primaryColor;
-  const secondaryTextColor = colors.secondaryTextColor;
 
   const hasQuota = quota && quota.token_quota !== null;
   const quotaUsed = hasQuota ? quota!.token_quota_used : 0;
@@ -148,38 +123,6 @@ export default function UsageDashboard() {
   const quotaIsLow = hasQuota && quotaRemaining < quota!.token_quota! * 0.2;
   const quotaIsExceeded = hasQuota && quotaRemaining <= 0;
   const quotaStatusColor = quotaIsExceeded ? "#c64545" : quotaIsLow ? "#d4a017" : primaryColor;
-
-  function renderMetricCard({
-    title,
-    value,
-    icon,
-    color,
-    suffix,
-    footer,
-  }: {
-    title: string;
-    value: string;
-    icon: ReactNode;
-    color: string;
-    suffix?: ReactNode;
-    footer?: ReactNode;
-  }) {
-    return (
-      <Card className="ops-metric-card">
-        <div className="ops-metric-head">
-          <span className="ops-metric-label">{title}</span>
-          <span className="ops-metric-icon" style={{ color }}>
-            {icon}
-          </span>
-        </div>
-        <div className="ops-metric-value" style={{ color }}>
-          <span>{value}</span>
-          {suffix && <span className="ops-metric-suffix">{suffix}</span>}
-        </div>
-        {footer}
-      </Card>
-    );
-  }
 
   const columns = [
     {
@@ -193,7 +136,7 @@ export default function UsageDashboard() {
       title: t("usage_table_action"),
       dataIndex: "action" as const,
       key: "action",
-      render: (action: string) => getActionTag(action),
+      render: (action: string) => getActionLabel(action),
       width: 100,
     },
     {
@@ -202,18 +145,8 @@ export default function UsageDashboard() {
       key: "provider",
       render: (provider: string, record: { source?: string }) => (
         <Space direction="vertical" size={0}>
-          <Text strong style={{ color: primaryColor }}>
-            {provider || "-"}
-          </Text>
-          {record.source === "custom" ? (
-            <Tag color="orange" style={{ fontSize: "0.7rem", lineHeight: "1.2", padding: "0 4px" }}>
-              {t("ai_settings_custom_tag")}
-            </Tag>
-          ) : (
-            <Tag color="blue" style={{ fontSize: "0.7rem", lineHeight: "1.2", padding: "0 4px" }}>
-              {t("ai_settings_builtin_tag")}
-            </Tag>
-          )}
+          <Text strong>{provider || "-"}</Text>
+          <Text type="secondary">{t(record.source === "custom" ? "ai_settings_custom_tag" : "ai_settings_builtin_tag")}</Text>
         </Space>
       ),
       width: 140,
@@ -224,7 +157,7 @@ export default function UsageDashboard() {
       key: "input_tokens",
       render: (n: number) => (
         <Text type="secondary" style={{ fontFamily: "ui-monospace, monospace" }}>
-          {fmtK(n)}
+          {fmtNum(n)}
         </Text>
       ),
       width: 120,
@@ -235,7 +168,7 @@ export default function UsageDashboard() {
       key: "output_tokens",
       render: (n: number) => (
         <Text type="secondary" style={{ fontFamily: "ui-monospace, monospace" }}>
-          {fmtK(n)}
+          {fmtNum(n)}
         </Text>
       ),
       width: 120,
@@ -252,7 +185,7 @@ export default function UsageDashboard() {
             color: primaryColor,
           }}
         >
-          {fmtK(n)}
+          {fmtNum(n)}
         </Text>
       ),
       width: 120,
@@ -261,7 +194,7 @@ export default function UsageDashboard() {
 
   return (
     <Layout
-      className={`ops-page usage-page ${colors.isDark ? "ops-page--dark" : ""}`}
+      className={`ops-page usage-page collection-page ${colors.isDark ? "ops-page--dark" : ""}`}
       style={{
         minHeight: "100vh",
         background: bgColor,
@@ -284,8 +217,8 @@ export default function UsageDashboard() {
           width: "100%",
         }}
       >
-        <PageHeading title={t("usage_title")} actions={
-          <Button icon={<ReloadOutlined />} onClick={() => void load()} loading={loading}>{t("common_refresh")}</Button>
+        <PageHeading title={t("usage_title")} description={t("workspace_usage_scope")} actions={
+          <Button type="text" icon={<ReloadOutlined />} onClick={() => void load()} loading={loading}>{t("common_refresh")}</Button>
         } />
         {err && (
           <Alert
@@ -298,68 +231,45 @@ export default function UsageDashboard() {
         )}
 
         {data && <>
-          <Row gutter={[16, 16]} className="ops-metric-grid" style={{ marginBottom: 16 }}>
+          <dl className="usage-metrics">
             {[
-              { title: t("workspace_usage_total"), value: fmtK(data.total_tokens), icon: <RocketOutlined />, color: primaryColor },
-              { title: t("usage_table_input"), value: fmtK(data.total_input_tokens), icon: <InboxOutlined />, color: textColor },
-              { title: t("usage_table_output"), value: fmtK(data.total_output_tokens), icon: <SendOutlined />, color: textColor },
-              { title: t("usage_total_calls"), value: fmtNum(data.total_calls), icon: <RocketOutlined />, color: textColor },
-            ].map((metric) => <Col key={metric.title} xs={12} lg={6}>{renderMetricCard(metric)}</Col>)}
-          </Row>
+              { title: t("workspace_usage_total"), value: data.total_tokens },
+              { title: t("usage_table_input"), value: data.total_input_tokens },
+              { title: t("usage_table_output"), value: data.total_output_tokens },
+              { title: t("usage_total_calls"), value: data.total_calls },
+            ].map(({ title, value }) => (
+              <div key={title}><dt>{title}</dt><dd>{fmtNum(value)}</dd></div>
+            ))}
+          </dl>
           <div className="usage-source-summary" aria-label={t("workspace_usage_sources")}>
             <span>{t("workspace_usage_sources")}</span>
             <span>{t("usage_builtin_tokens")}<strong>{fmtNum(data.builtin_total_tokens)}</strong></span>
             <span>{t("usage_custom_tokens")}<strong>{fmtNum(data.custom_total_tokens)}</strong></span>
           </div>
           {hasQuota && <div className="usage-quota">
-            <div className="usage-quota__label"><span>{t("quota_remaining")} <strong>{fmtK(quotaRemaining)} / {fmtK(quota!.token_quota!)}</strong></span><span>{t("quota_used")}: {fmtK(quotaUsed)} · {Math.min(quotaPercent, 100).toFixed(1)}%</span></div>
+            <div className="usage-quota__label"><span>{t("quota_remaining")} <strong>{fmtNum(quotaRemaining)} / {fmtNum(quota!.token_quota!)}</strong></span><span>{t("quota_used")}: {fmtNum(quotaUsed)} · {Math.min(quotaPercent, 100).toFixed(1)}%</span></div>
             <Progress percent={Math.min(quotaPercent, 100)} size="small" showInfo={false} status={quotaIsExceeded ? "exception" : "normal"} strokeColor={quotaStatusColor} />
             {!!quota?.token_quota_reserved && <p className="workspace-hint">{t("billing_reserved").replace("{count}", fmtNum(quota.token_quota_reserved))}</p>}
           </div>}
         </>}
-        <p className="workspace-hint">{t("workspace_usage_scope")}</p>
         <BillingPanel onPaymentChange={() => void load()} />
 
         <Card
           className="ops-panel"
           title={
-            <Space>
-              <Title
-                level={4}
-                style={{
-                  margin: 0,
-                  fontFamily: 'Inter, system-ui, sans-serif',
-                  color: textColor,
-                  transition: "color 0.3s ease",
-                }}
-              >
-                {t("usage_records")}
-              </Title>
-              {data && (
-                <Tag color="default" style={{ margin: 0 }}>
-                  {t("usage_records_count").replace("{count}", String(data.items.length))}
-                </Tag>
-              )}
-            </Space>
+            <div className="usage-record-heading">
+              <h2>{t("usage_recent_records")}</h2>
+              {data && <span>{t("usage_records_count").replace("{count}", String(data.items.length))}</span>}
+            </div>
           }
         >
           <Spin spinning={loading}>
-            {!loading && (!data || data.items.length === 0) ? (
-              <div
-                style={{
-                  textAlign: "center",
-                  padding: "4rem 2rem",
-                }}
-              >
-                <Text
-                  type="secondary"
-                  style={{
-                    fontSize: "1rem",
-                    color: secondaryTextColor,
-                  }}
-                >
-                  {t("usage_no_data_full_desc")}
-                </Text>
+            {!loading && !data ? null : !loading && data?.items.length === 0 ? (
+              <div className="usage-empty">
+                <BarChartOutlined aria-hidden="true" />
+                <h3>{t("usage_empty_title")}</h3>
+                <p>{t("usage_empty_hint")}</p>
+                <Link to="/"><ArrowLeftOutlined aria-hidden="true" />{t("workspace_library")}</Link>
               </div>
             ) : (
               <Table

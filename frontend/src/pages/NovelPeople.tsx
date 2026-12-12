@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { Alert, Button, Modal, App as AntApp } from "antd";
 import { PlusOutlined, TeamOutlined } from "@ant-design/icons";
@@ -6,6 +6,7 @@ import { apiErrorMessage, deleteCharacter, fetchCharacters } from "@/api/client"
 import type { Character } from "@/types";
 import { useI18n } from "@/i18n";
 import { CollectionEmpty, ManagementLoading, ManagementPage } from "@/components/novel/ManagementLayout";
+import { useRecordList } from "@/components/novel/useRecordList";
 import { ReferenceBrowser } from "@/components/novel/ReferenceBrowser";
 
 export default function NovelPeople() {
@@ -13,23 +14,12 @@ export default function NovelPeople() {
   const { message: messageApi } = AntApp.useApp();
   const { novelId } = useParams();
   const id = Number(novelId);
-  const [characters, setCharacters] = useState<Character[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [err, setErr] = useState("");
+  const { entries: characters, loading, loadError, reload, remove } = useRecordList(id, fetchCharacters);
+  const [deleteError, setDeleteError] = useState("");
   const [modal, modalContextHolder] = Modal.useModal();
-  const load = useCallback(async () => {
-    setLoading(true);
-    setErr("");
-    try {
-      setCharacters(await fetchCharacters(id));
-    } catch (e) {
-      setErr(apiErrorMessage(e));
-    } finally {
-      setLoading(false);
-    }
-  }, [id]);
-  useEffect(() => { void load(); }, [load]);
+  const err = loadError || deleteError;
   function showDeleteConfirm(char: Character) {
+    setDeleteError("");
     modal.confirm({
       title: t("people_delete_character_title"),
       content: t("people_delete_character_confirm").replace("{name}", char.name),
@@ -39,10 +29,10 @@ export default function NovelPeople() {
       async onOk() {
         try {
           await deleteCharacter(id, char.id);
-          setCharacters((prev) => prev.filter((c) => c.id !== char.id));
+          remove(char.id);
           messageApi.success(t("people_character_deleted").replace("{name}", char.name));
         } catch (e) {
-          setErr(apiErrorMessage(e));
+          setDeleteError(apiErrorMessage(e));
           messageApi.error(t("people_delete_failed"));
         }
       },
@@ -55,7 +45,7 @@ export default function NovelPeople() {
       action={characters.length > 0 ? addAction : undefined}>
       {modalContextHolder}
       {err && <Alert title={t("operation_failed_title")} description={err} type="error" showIcon
-        action={<Button size="small" onClick={() => void load()}>{t("management_retry")}</Button>} />}
+        action={<Button size="small" onClick={() => { setDeleteError(""); reload(); }}>{t("management_retry")}</Button>} />}
       <div className="novel-collection">
         {loading ? <ManagementLoading label={t("common_loading")} /> : characters.length === 0 ? (
           !err && <CollectionEmpty icon={<TeamOutlined />} title={t("people_no_characters")} description={t("people_no_characters_desc")} action={addAction} />
@@ -68,7 +58,7 @@ export default function NovelPeople() {
               icon: Array.from(item.name)[0] || <TeamOutlined />,
               sections: [
                 { label: t("peopleform_personality"), content: item.profile || t("people_no_settings") },
-                ...(item.notes ? [{ label: t("peopleform_other_notes"), content: item.notes }] : []),
+                ...(item.notes ? [{ label: t("record_character_notes"), content: item.notes }] : []),
               ],
             }))} />
         )}

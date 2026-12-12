@@ -5,8 +5,7 @@ import { calculateWritingLayout, CHAPTER_WIDTH, clampWidth, readWritingLayout, T
 export function useWritingLayout({ panelOpen, focusMode, desktop }: { panelOpen: boolean; focusMode: boolean; desktop: boolean }) {
   const [preference, setPreference] = useState(() => readWritingLayout(localStorage));
   const [stage, setStage] = useState<HTMLDivElement | null>(null);
-  const [width, setWidth] = useState(() => window.innerWidth - 48);
-  const [frameHeight, setFrameHeight] = useState<number | null>(null);
+  const [width, setWidth] = useState(() => window.innerWidth);
   const [overlayOpen, setOverlayOpen] = useState(false);
   const [resizing, setResizing] = useState(false);
   const dragCleanupRef = useRef<(() => void) | null>(null);
@@ -16,20 +15,12 @@ export function useWritingLayout({ panelOpen, focusMode, desktop }: { panelOpen:
 
   useLayoutEffect(() => {
     if (!stage) return;
-    const update = () => {
-      const rect = stage.getBoundingClientRect();
-      setWidth(rect.width);
-      setFrameHeight(Math.max(300, Math.floor(window.innerHeight - rect.top - 20)));
-    };
+    const update = () => setWidth(stage.clientWidth);
     update();
     const observer = new ResizeObserver(update);
     observer.observe(stage);
-    if (stage.parentElement) observer.observe(stage.parentElement);
-    const header = document.querySelector(".novel-layout > .app-header");
-    if (header) observer.observe(header);
-    window.addEventListener("resize", update);
-    return () => { observer.disconnect(); window.removeEventListener("resize", update); };
-  }, [stage, focusMode, desktop]);
+    return () => observer.disconnect();
+  }, [stage]);
 
   useEffect(() => {
     try { localStorage.setItem(WRITING_LAYOUT_KEY, JSON.stringify(preference)); } catch { /* Storage may be unavailable. */ }
@@ -40,7 +31,7 @@ export function useWritingLayout({ panelOpen, focusMode, desktop }: { panelOpen:
     if (!sidebarOpen || !overlay) return;
     const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const pane = stage?.querySelector<HTMLElement>("#write-chapter-pane");
-    pane?.querySelector<HTMLInputElement>("input")?.focus({ preventScroll: true });
+    pane?.querySelector<HTMLElement>(".workspace-sidebar-top button")?.focus({ preventScroll: true });
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") { event.preventDefault(); setOverlayOpen(false); }
     };
@@ -112,7 +103,6 @@ export function useWritingLayout({ panelOpen, focusMode, desktop }: { panelOpen:
     style: {
       "--write-chapter-width": `${calculated.chapterWidth}px`,
       "--write-tools-width": `${calculated.toolsWidth}px`,
-      ...(frameHeight !== null ? { "--write-frame-height": `${frameHeight}px` } : {}),
     } as CSSProperties,
   };
 }

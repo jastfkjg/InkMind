@@ -1,3 +1,7 @@
+import { writingDesk } from "./writingDesk";
+import { libraryExperience } from "./libraryExperience";
+import { recordTranslations } from "./records";
+import { editorReview } from "./editorReview";
 import { manuscript } from "./manuscript";
 import { writerFlow } from "./writerFlow";
 import { experienceTranslations } from "./experience";
@@ -11,6 +15,10 @@ export type Language = "zh" | "en";
 
 export const translations: Record<Language, Record<string, string>> = {
   zh: {
+    ...editorReview.zh,
+    ...recordTranslations.zh,
+    ...libraryExperience.zh,
+    ...writingDesk.zh,
     ...manuscript.zh,
     billing_reserved: "处理中或待核账请求暂占 {count} 额度；未取得可信用量时请联系管理员。",
     billing_title: "AI 额度包",
@@ -1453,6 +1461,10 @@ export const translations: Record<Language, Record<string, string>> = {
     agent_task_section_generating: "正在生成...",
   },
   en: {
+    ...editorReview.en,
+    ...recordTranslations.en,
+    ...libraryExperience.en,
+    ...writingDesk.en,
     ...manuscript.en,
     billing_reserved: "{count} credits are reserved for running or unreconciled requests. Contact support when usage is unconfirmed.",
     billing_title: "AI credit packages",

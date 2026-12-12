@@ -1,3 +1,62 @@
+.library-heading-actions,.import-source,.import-footer,.import-edits,.export-range,.revision-group header { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+.import-drop { display:grid; place-items:center; gap:13px; width:100%; min-height:190px; margin:14px 0 6px; padding:24px; font:inherit; color:var(--ink); border:1px dashed var(--border); border-radius:12px; background:var(--bg-hover); cursor:pointer; }
+.import-drop:hover,.import-drop.is-over { border-color:var(--accent); }
+.import-drop .anticon { font-size:24px; color:var(--accent); }
+.import-drop small,.import-source,.import-footer>span,.import-index small,.revision-group header span,.passage-volume { color:var(--muted); font:13px/1.5 var(--font-ui); }
+.import-fields { border:0; margin:0; min-width:0; padding:4px 0 0; }
+.import-source span { overflow-wrap:anywhere; }
+.import-source button { margin-left:auto; }
+.import-fields label { display:grid; gap:4px; min-width:0; font:500 13px/1.5 var(--font-ui); color:var(--ink-soft); }
+.import-book-title { margin:12px 0 16px; }
+.import-book-title input { font:20px/1.5 var(--font-serif); }
+.import-spread { display:grid; grid-template-columns:minmax(160px,.65fr) minmax(0,1.7fr); border-block:1px solid var(--border); }
+.import-index { overflow:auto; max-height:min(47dvh,460px); padding:8px 10px 8px 0; border-inline-end:1px solid var(--border); }
+.import-index small,.passage-volume { display:block; padding:8px 6px; font-weight:600; overflow-wrap:anywhere; }
+.import-search { position:sticky; top:0; background:var(--bg); }
+.import-index button,.revision-chapter,.review-fold { font:inherit; color:var(--ink); background:transparent; border:0; text-align:start; cursor:pointer; }
+.import-index button { display:flex; gap:8px; width:100%; border-radius:6px; padding:8px; overflow-wrap:anywhere; }
+.import-index button[aria-current] { background:var(--bg-hover); box-shadow:inset 2px 0 var(--accent); }
+.import-index button span { color:var(--muted); font-variant-numeric:tabular-nums; }
+.import-chapter { display:grid; align-content:start; gap:12px; min-width:0; padding:14px 0 12px 18px; }
+.import-heading-fields { display:grid; grid-template-columns: minmax(0,1fr) minmax(0,1.5fr); gap:12px; }
+.import-body-label textarea { height:clamp(130px,23dvh,260px); resize:vertical; font:16px/1.85 var(--font-serif); }
+.import-fields .input,.import-fields .textarea { width:100%; }
+.import-footer>span { margin-right:auto; }.import-mobile-tabs.ms-switch { display:none; }
+.review-fold { width:100%; padding:0; }.review-fold small,.review-fold span { display:block; }.review-fold:hover span { text-decoration:underline; text-underline-offset:3px; }
+.write-editor-footer[hidden],.manuscript-fields[hidden] { display:none!important; }
+.review-document__segment.is-current { border-color:color-mix(in srgb,var(--write-accent) 55%,var(--write-hairline)); }
+.review-document__segment .review-choice { font-family:var(--font-ui); }
+.review-locate span { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+.passage-group { border-bottom:1px solid var(--border); padding-block:6px; }
+.passage-group .book-hit { border:0; width:100%; }
+.passage-group .passage-heading { padding-bottom:4px; }
+.passage-group .passage-excerpt { display:block; text-align:start; padding-block:5px; color:var(--ink-soft); }
+.revision-chapter { padding:6px 0; font-weight:600; }.revision-group header { justify-content:space-between; }
+.revision-strip>div { min-width:0; flex:1; }.revision-strip strong,.revision-strip small { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.export-picking { display:grid; gap:10px; }.export-range { flex-wrap:nowrap; }.export-range .input { min-width:0; flex:1; }.export-range .btn { flex-shrink:0; }
+.ms-proof header .btn { padding:0 6px; margin-right:auto; font-size:13px; }
+.proof-expanded .manuscript-export { display:block; max-height:none; }.proof-expanded .ms-proof :is(pre,iframe) { height:min(66dvh,740px); }
+.pinned-references { border-bottom:1px solid var(--border); padding-bottom:10px; }.pinned-references h4 { color:var(--muted); margin:4px 0; }.pinned-references summary { cursor:pointer; padding-block:8px; }.pinned-references p { white-space:pre-wrap; }
+@media (max-width:600px) {
+  .library-heading { flex-wrap:wrap; }.library-heading-actions { flex-wrap:wrap; }
+  .import-mobile-tabs.ms-switch { display:inline-flex; margin-bottom:8px; }
+  .import-spread { display:block; }.mobile-list .import-chapter,.mobile-page .import-index { display:none; }
+  .import-index { max-height:34dvh; border-inline-end:0; padding:4px 0; }.import-index button,.import-edits button,.revision-chapter { min-height:44px; }
+  .import-chapter { padding:10px 0; gap:8px; }.import-heading-fields { grid-template-columns:1fr 1.4fr; gap:8px; }.import-body-label textarea { height:20dvh; min-height:92px; }
+  .import-dialog.ant-modal { top:12px; padding-bottom:12px; }
+  .ant-modal.import-dialog .ant-modal-container { padding:20px 14px 14px; }
+  .ant-modal.import-dialog .ant-modal-body { max-height:calc(100dvh - 165px); overflow:auto; padding:6px 2px 12px !important; }
+  .ant-modal.import-dialog .ant-modal-header,.ant-modal.proof-expanded .ant-modal-header { padding:6px 2px 10px !important; }
+  .ant-modal.import-dialog .ant-modal-footer,.ant-modal.proof-expanded .ant-modal-footer { padding:8px 2px 0 !important; }
+  .ant-modal.proof-expanded .ant-modal-body { padding:0 !important; }
+  .import-dialog .ant-modal-footer { margin-top:10px; }
+  .import-footer { justify-content:flex-end; flex-wrap:nowrap; gap:6px; }
+  .import-footer>span { min-width:0; flex:1; font-size:12px; }
+  .import-footer button { flex-shrink:0; }
+  .import-book-title { margin:8px 0; }.import-heading-fields .input { font-weight:400; }
+  .proof-expanded.ant-modal { top:0; margin:0; padding-bottom:0; max-width:100vw; }.proof-expanded .ant-modal-container { min-height:100dvh; border-radius:0; }.proof-expanded .ms-proof :is(pre,iframe) { height:calc(100dvh - 220px); }
+  .review-document__toolbar .btn,.review-choice button { min-height:44px; }
+}
 .manuscript-export { display: grid; grid-template-columns: minmax(195px, .8fr) minmax(0, 1.5fr); gap: 28px; padding-block: 12px; }
 .manuscript-fields { display: grid; align-content: start; gap: 16px; min-width: 0; }
 .manuscript-fields fieldset { padding: 0; margin: 0; border: 0; min-width: 0; }

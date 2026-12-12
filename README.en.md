@@ -28,7 +28,8 @@
 - **A comfortable editor**: chapter search, adjustable typography, and light and dark themes. Focus mode hides navigation and AI tools; press `Esc` to return.
 - **Autosave and version history**: track save status, recover local drafts, and review or restore earlier chapter versions. See [Saving and recovery](#saving-and-recovery).
 - **Novel settings, characters, and memos**: organize writing style, story background, characters, and ideas in compact forms, with guidance and AI naming tools available when needed.
-- **Export**: export completed chapters for backup, review, or publishing.
+- **Manuscript import** supports TXT and Markdown. Choose **Import manuscript** in the library to review the detected volumes, titles, and text. Merge a mistaken chapter break or split at the cursor before creating the new book.
+- **Revision and export** lets you annotate search matches, resolve notes in sequence, and export volumes or chapter ranges to TXT, Markdown, and PDF.
 
 ### AI Writing Assistance
 

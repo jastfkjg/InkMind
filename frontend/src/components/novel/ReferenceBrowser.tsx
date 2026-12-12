@@ -4,6 +4,7 @@ import { DeleteOutlined, EditOutlined, MoreOutlined, SearchOutlined } from "@ant
 import { Link, useSearchParams } from "react-router-dom";
 import { useI18n } from "@/i18n";
 import { relativeEditTime } from "@/utils/relativeTime";
+import { RecordDirectory, useRecordDocked } from "./RecordNavigation";
 
 export type ReferenceEntry = {
   id: number; title: string; preview: string; updatedAt: string; icon: ReactNode;
@@ -15,6 +16,7 @@ export function ReferenceBrowser({ entries, searchLabel, editLabel, deleteLabel,
   editPath: (id: number) => string; onDelete: (id: number) => void;
 }) {
   const { t, language } = useI18n();
+  const docked = useRecordDocked();
   const [params, setParams] = useSearchParams();
   const query = params.get("q") || "";
   const search = query.trim().toLocaleLowerCase();
@@ -27,15 +29,20 @@ export function ReferenceBrowser({ entries, searchLabel, editLabel, deleteLabel,
   }
   const returnParams = new URLSearchParams(params);
   if (selected) returnParams.set("selected", String(selected.id));
-  return <div className="novel-reference-browser">
+  function searchFor(value: string) {
+    setParams(previous => {
+      const next = new URLSearchParams(previous);
+      if (value) next.set("q", value); else next.delete("q");
+      return next;
+    }, { replace: true });
+  }
+  return <div className={`novel-reference-browser${docked ? " is-docked" : ""}`}>
+    {docked ? <RecordDirectory items={visible} count={entries.length} selectedId={selected?.id}
+      query={query} onQuery={searchFor} onSelect={select} /> :
     <aside className="novel-reference-index" aria-label={searchLabel}>
       <div className="novel-reference-search">
         <Input type="search" aria-label={searchLabel} placeholder={searchLabel} prefix={<SearchOutlined />} allowClear value={query}
-          onChange={event => setParams(previous => {
-            const next = new URLSearchParams(previous);
-            if (event.target.value) next.set("q", event.target.value); else next.delete("q");
-            return next;
-          }, { replace: true })} />
+          onChange={event => searchFor(event.target.value)} />
         <span role="status">{t("management_search_count").replace("{count}", String(visible.length))}</span>
       </div>
       <ul className="novel-reference-list">
@@ -49,7 +56,7 @@ export function ReferenceBrowser({ entries, searchLabel, editLabel, deleteLabel,
           </button>
         </li>)}
       </ul>
-    </aside>
+    </aside>}
     <article ref={detail} className="novel-reference-detail" id="novel-reference-detail" aria-label={selected?.title || t("reference_details")} tabIndex={0}>
       {selected ? <>
         <header className="novel-reference-detail__heading">

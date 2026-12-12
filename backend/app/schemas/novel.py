@@ -1,4 +1,5 @@
 from datetime import datetime, timezone
+from uuid import UUID
 
 from pydantic import BaseModel, Field, field_serializer
 
@@ -16,6 +17,23 @@ class NovelCreate(BaseModel):
     genre: str = Field(default="", max_length=128)
     writing_style: str = ""
     create_first_chapter: bool = False
+
+
+class ImportedChapter(BaseModel):
+    title: str = Field(max_length=512)
+    volume: str = Field(default="", max_length=120)
+    content: str
+
+
+class ManuscriptIn(BaseModel):
+    request_id: UUID
+    title: str = Field(min_length=1, max_length=512)
+    chapters: list[ImportedChapter] = Field(min_length=1)
+
+
+class ImportedBook(BaseModel):
+    novel_id: int
+    first_chapter_id: int
 
 
 class NovelUpdate(BaseModel):

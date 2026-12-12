@@ -285,6 +285,27 @@ export async function deleteNovel(id: number) {
   await api.delete(`/novels/${id}`);
 }
 
+export type PassageHit = { chapter_id: number; occurrence: number; before: string; match: string; after: string };
+export async function searchPassages(novelId: number, q: string, exclude: number | null, offset: number, signal: AbortSignal) {
+  const { data } = await api.get<{ hits: PassageHit[]; more: boolean }>(`/novels/${novelId}/chapters/search`, { params: { q, exclude, offset }, signal });
+  return data;
+}
+
+export async function importManuscript(request_id: string, title: string, chapters: import("@/utils/importManuscript").ImportedChapter[]) {
+  return (await api.post<{ novel_id: number; first_chapter_id: number }>("/novels/import", { request_id, title, chapters })).data;
+}
+
+export type ReferencePin = { kind: "person" | "memo"; source_id: number };
+export async function chapterPins(novel: number, chapter: number) {
+  return (await api.get<ReferencePin[]>(`/novels/${novel}/chapters/${chapter}/references`)).data;
+}
+export async function saveChapterPin(novel: number, chapter: number, pin: ReferencePin, pinned: boolean) {
+  await api.put(`/novels/${novel}/chapters/${chapter}/references/${pin.kind}/${pin.source_id}`, { pinned });
+}
+export async function previousMention(novel: number, chapter: number, q: string) {
+  return (await api.get<PassageHit | null>(`/novels/${novel}/chapters/${chapter}/previous-mention`, { params: { q } })).data;
+}
+
 export async function fetchDirectory(novelId: number) {
   return (await api.get<ChapterEntry[]>(`/novels/${novelId}/chapters/directory`)).data;
 }
@@ -302,6 +323,9 @@ export async function addAnnotation(novelId: number, chapterId: number, data: Om
 }
 export async function setAnnotationResolved(novelId: number, row: AuthorAnnotation, resolved: boolean) {
   return (await api.patch<AuthorAnnotation>(`/novels/${novelId}/chapters/${row.chapter_id}/annotations/${row.id}`, { resolved })).data;
+}
+export async function reanchorAnnotation(novelId: number, note: AuthorAnnotation, anchor: Pick<AuthorAnnotation, "quote" | "start" | "prefix" | "suffix">) {
+  return (await api.put<AuthorAnnotation>(`/novels/${novelId}/chapters/${note.chapter_id}/annotations/${note.id}/anchor`, anchor)).data;
 }
 export function conflictingChapter(error: unknown): Chapter | undefined {
   if (axios.isAxiosError(error) && error.response?.status === 409 && error.response.data?.detail?.code === "chapter_changed") {

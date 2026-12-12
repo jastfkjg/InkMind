@@ -5,13 +5,14 @@ async (page) => {
   const control = async (data) => { await page.request.post('http://127.0.0.1:18991/__test/control', { data }); };
   if (await page.getByRole('button', { name: '放弃预览', exact: true }).isVisible()) await page.getByRole('button', { name: '放弃预览', exact: true }).click();
   await page.getByRole('button', { name: '生成预览', exact: true }).click();
-  await page.getByRole('checkbox', { name: '选择修改 2', exact: true }).waitFor();
+  await page.locator('.review-document').waitFor();
   const initial = await state();
   const original = initial.chapters.find(c => c.id === 901);
-  await page.getByRole('checkbox', { name: '选择修改 2', exact: true }).uncheck();
+  await page.locator('.generation-review').getByRole('button', { name: '定位修改 2', exact: true }).click();
+  await page.locator('.review-document__segment.is-current .review-choice button').first().click();
   await page.getByText('概要修改', { exact: true }).click();
   await page.getByRole('checkbox', { name: '采用新概要', exact: true }).uncheck();
-  await page.getByRole('button', { name: '定位修改 2', exact: true }).click();
+  await page.locator('.generation-review').getByRole('button', { name: '定位修改 2', exact: true }).click();
   check(await page.getByRole('button', { name: '对比', exact: true }).getAttribute('aria-pressed') === 'true', 'Locate must show central comparison');
   await page.getByRole('button', { name: '确认稿', exact: true }).click();
   const candidate = await page.getByRole('textbox', { name: '编辑 AI 草稿，采用后保存', exact: true }).inputValue();

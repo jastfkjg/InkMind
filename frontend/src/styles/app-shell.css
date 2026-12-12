@@ -1,7 +1,7 @@
 /* Global navigation and page headings share the same quiet application chrome. */
 .app-header { line-height: normal; gap: 20px; }
 .app-header__left { display: flex; align-items: center; gap: 20px; min-width: 0; }
-.app-header__actions { flex-shrink: 0; gap: 8px !important; }
+.app-header__actions { display: flex; align-items: center; flex-shrink: 0; gap: 8px !important; }
 .app-header .app-header__brand { display: inline-flex; align-items: center; gap: 10px; height: 44px; padding: 0; color: var(--ink); font: 400 24px var(--font-serif); }
 .app-header .app-header__brand:not(:disabled):hover { background: transparent; color: var(--ink); }
 .app-header__brand .anticon { color: var(--accent); font-size: 19px; }

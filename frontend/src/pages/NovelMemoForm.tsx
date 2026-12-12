@@ -1,28 +1,31 @@
-import { useEffect, useState } from "react";
-import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { useEffect, useRef, useState } from "react";
+import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { Form, Input, Button, Alert, App as AntApp } from "antd";
-import { SaveOutlined, ArrowLeftOutlined } from "@ant-design/icons";
 import { useUnsavedForm } from "@/hooks/useUnsavedForm";
 import { useI18n } from "@/i18n";
-import { ManagementLoading, ManagementPage } from "@/components/novel/ManagementLayout";
+import { ManagementLoading, ManagementPage, RecordFooter } from "@/components/novel/ManagementLayout";
+import { EditorDirectory } from "@/components/novel/RecordNavigation";
+import { useRecordList } from "@/components/novel/useRecordList";
 import { apiErrorMessage, createMemo, fetchMemos, updateMemo } from "@/api/client";
+
 const { TextArea } = Input;
 const emptyValues = { title: "", body: "" };
+
 export default function NovelMemoForm() {
   const { t } = useI18n();
   const { message: messageApi } = AntApp.useApp();
   const { novelId, memoId } = useParams();
   const id = Number(novelId);
-  const mid = memoId ? Number(memoId) : NaN;
+  const mid = Number(memoId);
   const isEdit = Number.isFinite(mid);
   const nav = useNavigate();
   const [params] = useSearchParams();
+  const addedId = useRef<number>();
   const returnPath = `/novels/${id}/memos${params.size ? `?${params}` : ""}`;
   const [form] = Form.useForm<typeof emptyValues>();
-  const [loading, setLoading] = useState(isEdit);
-  const [ready, setReady] = useState(!isEdit);
+  const { entries, loading, loadError, reload } = useRecordList(id, fetchMemos);
+  const memo = entries.find(item => item.id === mid);
   const [errorMsg, setErrorMsg] = useState("");
-  const [notFound, setNotFound] = useState(false);
   const { dirty, saving, initialize, refreshDirty, saveAndContinue, leaveDialog } = useUnsavedForm({
     form, emptyValues,
     async onSave(values) {
@@ -30,55 +33,48 @@ export default function NovelMemoForm() {
       try {
         const payload = { title: values.title || "", body: values.body };
         if (isEdit) await updateMemo(id, mid, payload);
-        else await createMemo(id, payload);
+        else addedId.current = (await createMemo(id, payload)).id;
         messageApi.success(t(isEdit ? "memoform_updated" : "memoform_created"));
       } catch (error) { setErrorMsg(apiErrorMessage(error)); throw error; }
     },
   });
   useEffect(() => {
-    let active = true;
-    setErrorMsg("");
-    setNotFound(false);
-    setReady(!isEdit);
-    setLoading(isEdit);
-    if (!isEdit) { initialize(emptyValues); return; }
-    void fetchMemos(id).then(list => {
-      if (!active) return;
-      const memo = list.find(item => item.id === mid);
-      if (!memo) { setNotFound(true); return; }
-      initialize({ title: memo.title || "", body: memo.body || "" });
-      setReady(true);
-    }).catch(error => { if (active) setErrorMsg(apiErrorMessage(error)); })
-      .finally(() => { if (active) setLoading(false); });
-    return () => { active = false; };
-  }, [id, mid, isEdit, initialize]);
-  async function onFinish() { await saveAndContinue(() => nav(returnPath)); }
+    if (memo) initialize({ title: memo.title || "", body: memo.body || "" });
+  }, [memo, initialize]);
+
+  function returnToSavedEntry() {
+    const selected = addedId.current ?? mid;
+    const next = new URLSearchParams(params);
+    next.set("selected", String(selected));
+    nav(`/novels/${id}/memos?${next}`);
+  }
+
+  const ready = !isEdit || Boolean(memo);
+  const titleLabel = `${t("memoform_memo_title")} ${t("memoform_title_optional")}`;
   return (
-    <ManagementPage title={t(isEdit ? "memoform_edit_memo" : "memoform_new_memo")}
-      className="novel-management-page--form"
-      action={<Link className="novel-back-link" to={returnPath}><ArrowLeftOutlined />{t("memoform_back_to_list")}</Link>}>
+    <ManagementPage className="novel-management-page--form"
+      title={t(isEdit ? "novel_tab_memos" : "memoform_new_memo")}
+      back={{ path: returnPath, label: t("memoform_back_to_list") }}>
+      <EditorDirectory entries={entries} selectedId={memo?.id} />
       {leaveDialog}
-      {notFound && <Alert type="error" showIcon title={t("memoform_memo_not_found")} />}
+      {loadError && <Alert type="error" showIcon title={t("memoform_operation_failed")} description={loadError}
+        action={<Button size="small" onClick={reload}>{t("management_retry")}</Button>} />}
+      {!ready && !loading && !loadError && <Alert type="error" showIcon title={t("memoform_memo_not_found")} />}
       {errorMsg && <Alert title={t("memoform_operation_failed")} description={errorMsg} type="error" showIcon />}
-      {loading && <ManagementLoading label={t("memoform_loading_memo")} />}
-      <Form hidden={loading} form={form} name="memoForm" onFinish={onFinish} onValuesChange={refreshDirty} disabled={saving || !ready} layout="vertical"
-        className="novel-form-surface novel-form-surface--compact" initialValues={{ title: "", body: "" }}>
-          <Form.Item name="title" label={`${t("memoform_memo_title")} ${t("memoform_title_optional")}`}>
-            <Input placeholder={t("memoform_title_placeholder")} />
-          </Form.Item>
-          <Form.Item name="body" label={t("memoform_memo_content")}
-            rules={[{ required: true, whitespace: true, message: t("memoform_content_required") }]}>
-            <TextArea autoSize={{ minRows: 12, maxRows: 28 }} placeholder={t("memoform_content_placeholder")} />
-          </Form.Item>
-        <footer className="novel-form-footer">
-          <p role="status" className={dirty ? "novel-form-status is-dirty" : "novel-form-status"}>{saving || dirty || isEdit ? t(saving ? "form_saving" : dirty ? "form_unsaved" : "form_saved") : ""}</p>
-          <div className="novel-form-footer__actions">
-            <Button onClick={() => nav(returnPath)}>{t("memoform_cancel")}</Button>
-            <Button type="primary" htmlType="submit" loading={saving} icon={<SaveOutlined />}>
-              {t(isEdit ? "memoform_save_changes" : "memoform_add_memo")}
-            </Button>
-          </div>
-        </footer>
+      {loading && isEdit && <ManagementLoading label={t("memoform_loading_memo")} />}
+      <Form hidden={!ready} form={form} name="memoForm" onFinish={() => void saveAndContinue(returnToSavedEntry)}
+        onValuesChange={refreshDirty} disabled={saving || !ready} layout="vertical" initialValues={emptyValues}
+        className="novel-form-surface novel-form-surface--compact">
+        <Form.Item name="title" className="record-title">
+          <Input variant="borderless" aria-label={titleLabel} placeholder={titleLabel} />
+        </Form.Item>
+        <Form.Item name="body" label={t("record_memo_body")}
+          rules={[{ required: true, whitespace: true, message: t("memoform_content_required") }]}>
+          <TextArea autoSize={{ minRows: 8, maxRows: 28 }} placeholder={t("memoform_content_placeholder")} />
+        </Form.Item>
+        <RecordFooter dirty={dirty} saving={saving} create={!isEdit}
+          action={<Button type="text" onClick={() => nav(returnPath)}>{t("memoform_cancel")}</Button>}
+          submitLabel={t(isEdit ? "memoform_save_changes" : "memoform_add_memo")} />
       </Form>
     </ManagementPage>
   );

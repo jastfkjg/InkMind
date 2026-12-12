@@ -1,6 +1,6 @@
 export const WRITING_LAYOUT_KEY = "inkmind_write_layout";
-export const CHAPTER_WIDTH = { min: 180, max: 320, initial: 228 };
-export const TOOLS_WIDTH = { min: 280, max: 520, initial: 380 };
+export const CHAPTER_WIDTH = { min: 180, max: 320, initial: 254 };
+export const TOOLS_WIDTH = { min: 280, max: 520, initial: 350 };
 export const WRITING_GAP = 12;
 export const MIN_EDITOR_WIDTH = 600;
 

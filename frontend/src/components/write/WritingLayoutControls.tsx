@@ -1,5 +1,3 @@
-import { useEffect, useRef, useState } from "react";
-import { ColumnWidthOutlined } from "@ant-design/icons";
 import { useI18n } from "@/i18n";
 import { CHAPTER_WIDTH, TOOLS_WIDTH } from "@/utils/writingLayout";
 import type { useWritingLayout } from "./useWritingLayout";
@@ -28,19 +26,7 @@ export function WritingPaneResizeHandle({ pane, layout }: { pane: "chapters" | "
 
 export default function WritingLayoutControls({ layout }: { layout: WritingLayout }) {
   const { t } = useI18n();
-  const [open, setOpen] = useState(false);
-  const root = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    const click = (event: MouseEvent) => { if (!root.current?.contains(event.target as Node)) setOpen(false); };
-    const key = (event: KeyboardEvent) => { if (event.key === "Escape") setOpen(false); };
-    document.addEventListener("mousedown", click);
-    document.addEventListener("keydown", key);
-    return () => { document.removeEventListener("mousedown", click); document.removeEventListener("keydown", key); };
-  }, [open]);
-  return <div className="write-layout-picker" ref={root}>
-    <button type="button" className="write-icon-btn" title={t("write_layout_widths")} aria-label={t("write_layout_widths")} aria-expanded={open} aria-haspopup="dialog" onClick={() => setOpen((value) => !value)}><ColumnWidthOutlined aria-hidden="true" /></button>
-    {open && <div className="write-layout-popover" role="dialog" aria-label={t("write_layout_widths")}>
+  return <div className="desk-layout-options">
       {(["chapters", "tools"] as const).map((pane) => {
         const limits = pane === "chapters" ? CHAPTER_WIDTH : TOOLS_WIDTH;
         const value = pane === "chapters" ? layout.preference.chapterWidth : layout.preference.toolsWidth;
@@ -51,6 +37,5 @@ export default function WritingLayoutControls({ layout }: { layout: WritingLayou
       })}
       <p>{t("write_layout_width_hint")}</p>
       <button type="button" className="write-retry-save" onClick={layout.resetWidths}>{t("write_layout_reset")}</button>
-    </div>}
   </div>;
 }

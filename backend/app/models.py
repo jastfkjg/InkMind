@@ -127,12 +127,21 @@ class Novel(Base):
         cascade="all, delete-orphan",
         order_by="Chapter.sort_order",
     )
+    import_receipts: Mapped[list["ManuscriptImport"]] = relationship(cascade="all, delete-orphan")
     characters: Mapped[list["Character"]] = relationship(
         "Character", back_populates="novel", cascade="all, delete-orphan"
     )
     memos: Mapped[list["NovelMemo"]] = relationship(
         "NovelMemo", back_populates="novel", cascade="all, delete-orphan"
     )
+
+
+class ManuscriptImport(Base):
+    __tablename__ = "manuscript_imports"
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    request_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    novel_id: Mapped[int] = mapped_column(ForeignKey("novels.id", ondelete="CASCADE"))
+    fingerprint: Mapped[str] = mapped_column(String(64))
 
 
 class Chapter(Base):
@@ -159,9 +168,17 @@ class Chapter(Base):
         return hashlib.sha256(data).hexdigest()
 
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    references: Mapped[list["ChapterReference"]] = relationship(cascade="all, delete-orphan")
     versions: Mapped[list["ChapterVersion"]] = relationship(
         "ChapterVersion", back_populates="chapter", cascade="all, delete-orphan"
     )
+
+
+class ChapterReference(Base):
+    __tablename__ = "chapter_references"
+    chapter_id: Mapped[int] = mapped_column(ForeignKey("chapters.id", ondelete="CASCADE"), primary_key=True)
+    kind: Mapped[str] = mapped_column(String(8), primary_key=True)
+    source_id: Mapped[int] = mapped_column(Integer, primary_key=True)
 
 
 class ChapterAnnotation(Base):

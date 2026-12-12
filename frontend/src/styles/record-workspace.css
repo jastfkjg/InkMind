@@ -1,0 +1,194 @@
+/* The same directory docks in the novel sidebar or opens in its narrow drawer. */
+.record-directory {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  height: 100%;
+  color: var(--paper-ink);
+}
+.record-directory__heading {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  min-height: 34px;
+  margin: 2px 0 9px 11px;
+  color: var(--paper-muted);
+  font: 500 13px/1.5 var(--font-ui);
+}
+.record-directory__heading > span { margin-inline-end: auto; }
+.record-directory__count { margin-inline-start: 6px; font-variant-numeric: tabular-nums; }
+.record-directory button, .record-directory a {
+  display: flex;
+  align-items: center;
+  color: inherit;
+  font: inherit;
+  border: 0;
+  background: transparent;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.record-directory__heading :is(button, a) { justify-content: center; width: 32px; height: 34px; padding: 0; font-size: 16px; }
+.record-directory :is(button, a):hover { color: var(--ink); background: var(--bg-hover); }
+.record-directory :is(button, a):focus-visible { outline: 2px solid var(--paper-accent-text); outline-offset: -2px; }
+.record-directory__search { padding: 0 2px 10px; }
+.record-directory__search .ant-input-affix-wrapper { min-height: 38px; font-size: 13px; background: var(--paper-sheet); }
+.record-directory__search [role="status"] { display: block; font-size: 12px; color: var(--paper-muted); margin-top: 8px; }
+.record-directory__items { min-height: 0; flex: 1; overflow-y: auto; overscroll-behavior: contain; }
+.record-directory__items button {
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 13px;
+  gap: 14px;
+  text-align: start;
+  font-size: 14px;
+  margin-bottom: 4px;
+  border-radius: 8px;
+}
+.record-directory__items button[aria-current] {
+  color: var(--paper-accent-text);
+  background: var(--desk-active);
+  font-weight: 600;
+}
+.record-directory__items button .anticon { flex-shrink: 0; font-size: 15px; }
+.record-directory__title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.record-directory__items p { margin: 4px 10px; line-height: 1.7; font-size: 13px; color: var(--muted); }
+
+.workspace-records .novel-content:has(.novel-management-page) {
+  min-width: 0;
+  padding: 44px clamp(24px, 4vw, 64px) 48px !important;
+  background: var(--paper-sheet);
+}
+.workspace-records :is(.novel-form-surface, .novel-collection, .novel-reference-detail__heading, .novel-form-footer) {
+  background: var(--paper-sheet);
+}
+.workspace-records .novel-page-heading { gap: 12px; }
+.workspace-records .novel-page-heading h1,
+.workspace-records .novel-reference-detail__heading h2 {
+  font-family: var(--paper-title-font);
+  font-weight: 600;
+  color: var(--paper-ink);
+}
+.workspace-records .novel-management-page--form,
+.workspace-records .novel-management-page:has(.is-docked) { max-width: 750px; }
+.workspace-records .novel-management-page--form .novel-page-heading,
+.workspace-records .novel-management-page:has(.is-docked) .novel-page-heading {
+  margin-bottom: 8px;
+  min-height: 32px;
+  align-items: center;
+}
+.workspace-records .novel-management-page--form .novel-page-heading h1,
+.workspace-records .novel-management-page:has(.is-docked) .novel-page-heading h1,
+.workspace-records .novel-back-link {
+  color: var(--paper-muted);
+  font: 500 13px/1.6 var(--font-ui);
+  letter-spacing: .04em;
+}
+.workspace-records .novel-back-link:hover { color: var(--paper-ink); }
+.workspace-records .novel-page-heading .record-inspiration.ant-btn {
+  font-size: 13px;
+  padding-inline: 6px;
+  color: var(--paper-accent-text);
+}
+.workspace-records .novel-management-page .novel-add-link,
+.workspace-records .novel-form-footer .ant-btn-primary:not(:disabled) {
+  background: var(--paper-action);
+  border-color: var(--paper-action);
+  color: white;
+}
+.workspace-records .novel-management-page .novel-add-link:hover,
+.workspace-records .novel-form-footer .ant-btn-primary:not(:disabled):hover {
+  background: var(--accent-active);
+  border-color: var(--accent-active);
+}
+.workspace-records .novel-form-surface--compact { padding: 0; }
+.workspace-records .novel-form-surface--compact > .record-title.ant-form-item { margin-bottom: 40px; }
+.workspace-records .novel-form-surface--compact .record-title input.ant-input {
+  padding: 0;
+  border-radius: 0;
+  font: 600 34px/1.4 var(--paper-title-font);
+  color: var(--ink);
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  caret-color: var(--paper-accent-text);
+}
+.workspace-records .record-title input.ant-input:not(:focus) { text-overflow: ellipsis; }
+.workspace-records .record-title input.ant-input:hover { box-shadow: inset 0 -1px var(--border-hover); }
+.workspace-records .record-title input.ant-input:focus { box-shadow: inset 0 -1px var(--paper-accent-text); }
+.workspace-records .novel-form-surface .ant-form-item-label > label { font-weight: 600; font-size: 15px; }
+.workspace-records .novel-form-surface .ant-form-item-label .ant-form-item-tooltip {
+  color: var(--muted-soft);
+  margin-inline-start: 7px;
+  font-size: 13px;
+}
+.workspace-records .novel-form-surface .ant-form-item-label .ant-form-item-tooltip:hover { color: var(--ink); }
+.workspace-records .novel-form-surface--compact > .ant-form-item:not(.record-title) :is(input, textarea).ant-input {
+  font: 400 16px/2 var(--font-ui);
+  padding: 14px 18px;
+  color: var(--paper-ink);
+  background: var(--paper-sidebar);
+  border: 1px solid transparent;
+  box-shadow: none;
+}
+.workspace-records .novel-form-surface--compact > .ant-form-item:not(.record-title) :is(input, textarea).ant-input:hover {
+  border-color: var(--border-hover);
+}
+.workspace-records .novel-form-surface--compact > .ant-form-item:not(.record-title) :is(input, textarea).ant-input:focus {
+  background: var(--paper-sheet);
+  border-color: var(--accent);
+}
+.workspace-records .novel-form-surface--compact > .ant-form-item-has-error:not(.record-title) :is(input, textarea).ant-input {
+  border-color: var(--error);
+}
+.workspace-records .novel-form-surface .ant-input::placeholder { color: var(--muted); }
+.workspace-records .novel-form-footer { align-items: center; }
+.workspace-records .novel-form-footer__actions { flex-wrap: wrap; justify-content: flex-end; }
+.workspace-records .novel-form-footer__actions .ant-btn { height: 40px; padding-inline: 17px; font-weight: 500; }
+.workspace-records .novel-form-footer__actions .ant-btn-text:not(:hover) { color: var(--paper-muted); }
+.workspace-records .novel-form-footer__actions .ant-btn-primary:disabled {
+  color: var(--paper-muted);
+  background: var(--paper-sidebar);
+  border-color: var(--paper-border);
+}
+.workspace-records .novel-form-footer .novel-form-status { display: flex; align-items: center; gap: 10px; }
+.workspace-records .novel-form-status .anticon { color: var(--success-soft); }
+.theme--dark .workspace-records .novel-form-status .anticon { color: var(--success-light); }
+
+/* A docked directory replaces the split index without losing the inline fallback. */
+.workspace-records .novel-collection:has(.is-docked) { border-top: 0; }
+.workspace-records .novel-management-page:has(.is-docked) .novel-page-heading__action { display: none; }
+.workspace-records .novel-reference-browser.is-docked { display: block; }
+.workspace-records .novel-reference-browser.is-docked .novel-reference-detail { max-height: none; }
+.workspace-records .novel-reference-browser.is-docked .novel-reference-detail__heading { padding: 0; }
+.workspace-records .novel-reference-browser.is-docked .novel-reference-detail__heading h2 { font-size: 34px; line-height: 1.4; }
+.workspace-records .novel-reference-browser.is-docked .novel-reference-detail__content { padding-inline: 0; }
+.workspace-records .novel-reference-detail__content :is(h3, p) { color: var(--paper-ink); }
+.workspace-records .novel-reference-detail__content h3 { font-size: 15px; font-weight: 600; }
+.workspace-records .novel-reference-detail__content p { font-size: 16px; line-height: 2; }
+.workspace-records .novel-entry__edit { color: var(--paper-accent-text); }
+.workspace-records .novel-reference-item.is-selected { background: var(--paper-accent-tint); }
+
+@media (max-width: 991px) {
+  .record-directory__heading :is(button, a) { min-width: 44px; height: 44px; }
+  .workspace-records .novel-content:has(.novel-management-page) { padding-top: 28px !important; }
+}
+@media (max-width: 760px) {
+  .workspace-records .novel-content:has(.novel-management-page) { padding: 20px 16px !important; }
+  .workspace-records .novel-page-heading h1 { font-size: 23px; }
+  .workspace-records .novel-form-surface--compact .record-title input.ant-input { font-size: 28px; }
+  .workspace-records .novel-form-surface--compact > .record-title.ant-form-item { margin-bottom: 24px; }
+  .workspace-records .novel-form-surface--compact > .ant-form-item:not(.record-title) :is(input, textarea).ant-input { padding: 12px; line-height: 1.85; }
+  .workspace-records .novel-reference-detail__heading { flex-wrap: wrap; padding: 20px 0 0; }
+  .workspace-records .novel-reference-detail__content { padding-inline: 0; }
+  .workspace-records .novel-page-heading__title { flex-wrap: wrap; gap: 6px; }
+  .workspace-records .novel-reference-detail__heading h2 { font-size: 24px; }
+  .workspace-records .novel-reference-search { padding-inline: 0; }
+  .workspace-records .novel-reference-list { padding-inline: 0; }
+  .workspace-records .novel-form-footer { padding-bottom: max(12px, env(safe-area-inset-bottom)); }
+  .workspace-records .novel-form-footer__actions .ant-btn { padding-inline: 12px; }
+  .workspace-records :is(.novel-back-link, .record-inspiration, .novel-entry__edit, .novel-entry__actions .ant-btn, .novel-add-link) {
+    min-height: 44px;
+    min-width: 44px;
+  }
+}

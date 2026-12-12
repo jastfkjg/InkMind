@@ -32,6 +32,34 @@ class WriterFlowTests(DatabaseCase):
         self.client = TestClient(app)
         self.addCleanup(self.client.close)
 
+    def test_import_retry_search_and_pins_share_the_same_manuscript(self) -> None:
+        payload = {"request_id": "8ffdf7b6-1fde-4d13-83fd-beb53a7a84c3", "title": "山城",
+                   "chapters": [{"title": "雾", "volume": "山", "content": "北门🪶……北门。"},
+                                {"title": "信", "volume": "城", "content": "有来信。"}]}
+        initial_count = len(self.client.get("/novels").json())
+        receipt = self.client.post("/novels/import", json=payload)
+        receipt.raise_for_status()
+        self.assertEqual(self.client.post("/novels/import", json=payload).json(), receipt.json())
+        self.assertEqual(self.client.post("/novels/import", json={**payload, "title": "另一本"}).status_code, 409)
+        self.assertEqual(len(self.client.get("/novels").json()), initial_count + 1)
+        novel = receipt.json()["novel_id"]
+        root = f"/novels/{novel}/chapters"
+        first, second = self.client.get(root + "/directory").json()
+        hits = self.client.get(root + "/search", params={"q": "北门", "limit": 1}).json()
+        self.assertTrue(hits["more"]); self.assertNotIn("content", hits["hits"][0])
+        second_hit = self.client.get(root + "/search", params={"q":"北门", "offset":1}).json()["hits"][0]
+        self.assertEqual(second_hit["occurrence"], 1)
+        self.assertEqual(self.client.get(f"{root}/{second['id']}/previous-mention", params={"q":"北门"}).json(), second_hit)
+        self.assertEqual(self.client.get(root + "/search", params={"q": ".*"}).json()["hits"], [])
+        person = Character(novel_id=novel, name="北门"); self.db.add(person); self.db.commit()
+        pin = f"{root}/{second['id']}/references/person/{person.id}"
+        for _ in range(2):
+            self.assertEqual(self.client.put(pin, json={"pinned":True}).status_code, 204)
+        self.assertEqual(len(self.client.get(f"{root}/{second['id']}/references").json()), 1)
+        self.assertEqual(self.client.put(pin, json={"pinned":False}).status_code, 204)
+        self.client.delete(f"{root}/{first['id']}").raise_for_status()
+        self.assertEqual(self.client.get(root + "/search", params={"q":"北门"}).json()["hits"], [])
+
     def test_directory_moves_and_annotations_follow_a_chapter(self) -> None:
         root = f"/novels/{self.novel.id}/chapters"
         first, second = self.chapters[:2]

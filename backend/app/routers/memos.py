@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.deps import CurrentUser
-from app.models import NovelMemo
+from app.models import ChapterReference, NovelMemo
 from app.routers.novels import _get_owned_novel
 from app.schemas.memo import MemoCreate, MemoOut, MemoUpdate
 
@@ -76,5 +76,6 @@ def delete_memo(
     m = db.get(NovelMemo, memo_id)
     if m is None or m.novel_id != novel_id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="备忘不存在")
+    db.query(ChapterReference).filter_by(kind="memo", source_id=m.id).delete()
     db.delete(m)
     db.commit()

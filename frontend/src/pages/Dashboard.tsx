@@ -18,9 +18,12 @@ import {
 import {
   PlusOutlined,
   EditOutlined,
+  EyeInvisibleOutlined,
+  EyeOutlined,
+  UploadOutlined,
   ExportOutlined,
   DeleteOutlined,
-  MoreOutlined,
+  EllipsisOutlined,
   AppstoreOutlined,
   UnorderedListOutlined,
   SettingOutlined,
@@ -38,6 +41,7 @@ import {
   fetchNovels,
   updateNovel,
 } from "@/api/client";
+import ImportManuscriptModal from "@/components/ImportManuscriptModal";
 import AppHeader, { useHeaderTheme } from "@/components/AppHeader";
 import ExportNovelModal from "@/components/ExportNovelModal";
 import { QuotaWarning } from "@/components/QuotaWarning";
@@ -47,10 +51,12 @@ import type { Novel, NovelListItem } from "@/types";
 import { novelPrimaryHref } from "@/utils/novelSetup";
 import { readPosition, sessionKey } from "@/utils/writeSession";
 import { relativeEditTime } from "@/utils/relativeTime";
+import { excerptsEnabled, libraryExcerpt, setExcerptsEnabled } from "@/utils/libraryExcerpt";
 import "@/styles/library-organize.css";
+import "@/styles/collection.css";
 
 const { Content } = Layout;
-const { Title, Text } = Typography;
+const { Title } = Typography;
 
 export default function Dashboard() {
   const { user, logout } = useAuth();
@@ -74,6 +80,7 @@ export default function Dashboard() {
     } catch (e) { setRenameError(apiErrorMessage(e)); }
     finally { setRenaming(false); }
   }
+  const [importing, setImporting] = useState(false);
   const [creating, setCreating] = useState(false);
   const [organizing, setOrganizing] = useState<Set<number>>(new Set());
   const [scope, setScope] = useState<"active" | "archived">("active");
@@ -82,7 +89,7 @@ export default function Dashboard() {
   const [exportNovel, setExportNovel] = useState<Novel | null>(null);
   const nav = useNavigate();
   const [view, setView] = useState<"grid" | "list">(() => {
-    try { return localStorage.getItem("inkmind_library_view") === "list" ? "list" : "grid"; } catch { return "grid"; }
+    try { return localStorage.getItem("inkmind_library_view") === "grid" ? "grid" : "list"; } catch { return "list"; }
   });
   useEffect(() => { try { localStorage.setItem("inkmind_library_view", view); } catch { /* optional preference */ } }, [view]);
   const [query, setQuery] = useState("");
@@ -97,6 +104,11 @@ export default function Dashboard() {
     .filter((novel) => `${novel.title} ${novel.genre}`.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()))
     .sort((a, b) => Number(Boolean(b.is_pinned)) - Number(Boolean(a.is_pinned)) ||
       (sort === "title" ? a.title.localeCompare(b.title) : Date.parse(b.last_edited_at || b.updated_at) - Date.parse(a.last_edited_at || a.updated_at))), [novels, query, sort, scope]);
+
+  const featured = !loading && scope === "active" && !query.trim() && sort === "recent" ? recentNovel : undefined;
+  const remaining = featured ? visibleNovels.filter((novel) => novel.id !== featured.id) : visibleNovels;
+  const [showExcerpt, setShowExcerpt] = useState(() => !!user && excerptsEnabled(user.id));
+  const excerpt = featured && showExcerpt && user ? libraryExcerpt(user.id, featured) : "";
 
   function writingEntry(novel: NovelListItem, lastEdit = false): string {
     const position = user ? readPosition(localStorage, sessionKey(user.id, novel.id)) : null;
@@ -172,8 +184,33 @@ export default function Dashboard() {
     });
   }
 
+  function novelMenu(novel: NovelListItem) {
+    return (
+      <Dropdown trigger={["click"]} menu={{ items: [
+        { key: "rename", icon: <EditOutlined />, label: t("ms_rename"), onClick: () => { setRename(novel); setBookTitle(novel.title); setRenameError(""); } },
+        { key: "pin", icon: novel.is_pinned ? <PushpinFilled /> : <PushpinOutlined />, label: t(novel.is_pinned ? "library_unpin" : "library_pin"), disabled: organizing.has(novel.id), onClick: () => organize(novel, { is_pinned: !novel.is_pinned }) },
+        { key: "archive", icon: novel.is_archived ? <UndoOutlined /> : <InboxOutlined />, label: t(novel.is_archived ? "library_restore" : "library_archive"), disabled: organizing.has(novel.id), onClick: () => organize(novel, { is_archived: !novel.is_archived }) },
+        ...(novel.id === featured?.id ? [{
+          key: "excerpt",
+          icon: showExcerpt ? <EyeInvisibleOutlined /> : <EyeOutlined />,
+          label: t(showExcerpt ? "library_recent_excerpt_hide" : "library_recent_excerpt_show"),
+          onClick: () => {
+            if (user) setExcerptsEnabled(user.id, !showExcerpt);
+            setShowExcerpt(!showExcerpt);
+          },
+        }] : []),
+        { type: "divider" },
+        { key: "settings", icon: <SettingOutlined />, label: t("nav_settings"), onClick: () => nav(`/novels/${novel.id}/settings`) },
+        { key: "export", icon: <ExportOutlined />, label: t("dashboard_export_novel"), onClick: () => setExportNovel(novel) },
+        { key: "delete", icon: <DeleteOutlined />, label: t("dashboard_delete_novel"), danger: true, onClick: () => showDeleteConfirm(novel) },
+      ] }}>
+        <Button type="text" className="library-item__more" icon={<EllipsisOutlined />} loading={organizing.has(novel.id)} disabled={organizing.has(novel.id)} aria-label={`${novel.title} · ${t("dashboard_more")}`} />
+      </Dropdown>
+    );
+  }
+
   return (
-    <Layout className="dashboard-layout paper-ui" style={{ minHeight: "100vh", background: colors.bgColor }}>
+    <Layout className="dashboard-layout paper-ui collection-page" style={{ minHeight: "100vh", background: colors.bgColor }}>
       {modalContextHolder}
       {messageContextHolder}
       <AppHeader
@@ -186,27 +223,45 @@ export default function Dashboard() {
         {err && <Alert message={t("operation_failed_title")} description={err} type="error" showIcon />}
         <QuotaWarning />
         <div className="library-heading">
-          <div><Title level={1}>{t("dashboard_title")}</Title><Text type="secondary">{t("library_count").replace("{count}", String(scope === "archived" ? archivedCount : activeNovels.length))}</Text></div>
-          <Button type={recentNovel && scope === "active" && !query.trim() ? "default" : "primary"} icon={<PlusOutlined />} onClick={onCreate} loading={creating}>{t("dashboard_create_novel")}</Button>
+          <Title level={1}>{t("dashboard_title")}</Title>
+          <div className="library-heading-actions">
+            <Button type="text" icon={<UploadOutlined aria-hidden="true" />} onClick={() => setImporting(true)}>{t("imp_title")}</Button>
+            <Button type={featured ? "default" : "primary"} icon={<PlusOutlined />} onClick={onCreate} loading={creating}>{t("dashboard_create_novel")}</Button>
+          </div>
         </div>
-        {!loading && scope === "active" && !query.trim() && recentNovel && (
-          <section className="library-recent" aria-label={t("library_recent_continue")}>
+        {featured && (
+          <section className="library-item library-recent" aria-label={t("library_recent_continue")}>
             <div className="library-recent__main">
-              <div className="library-recent__label"><EditOutlined aria-hidden="true" />{t("library_recent_continue")}</div>
-              <Link to={writingEntry(recentNovel, true)} title={recentNovel.title || t("dashboard_untitled")}>{recentNovel.title || t("dashboard_untitled")}</Link>
-              <p><span>{recentNovel.last_chapter_title || t("write_untitled_chapter")}</span><span aria-hidden="true"> · </span><time dateTime={recentNovel.last_edited_at || recentNovel.updated_at}>{relativeEditTime(recentNovel.last_edited_at || recentNovel.updated_at, language)}</time></p>
+              <div className="library-recent__label">
+                <EditOutlined aria-hidden="true" />{t("library_recent_continue")}
+                <span aria-hidden="true">·</span>
+                <time dateTime={featured.last_edited_at}>{relativeEditTime(featured.last_edited_at, language)}</time>
+                {featured.is_pinned && <PushpinFilled aria-label={t("library_pinned")} />}
+              </div>
+              <div className="library-recent__title">
+                <Link to={writingEntry(featured, true)} title={featured.title || t("dashboard_untitled")}>{featured.title || t("dashboard_untitled")}</Link>
+                <span>{featured.last_chapter_title || t("write_untitled_chapter")}</span>
+              </div>
+              {excerpt && <blockquote>{excerpt}</blockquote>}
+              <div className="library-recent__meta">
+                {featured.genre && <span>{featured.genre}</span>}
+                <span>{t("library_chapters").replace("{count}", String(featured.chapter_count))}</span>
+                <span aria-hidden="true">·</span>
+                <span>{t("library_words").replace("{count}", (featured.total_words ?? 0).toLocaleString(language))}</span>
+              </div>
             </div>
-            <Button type="primary" icon={<ArrowRightOutlined />} iconPlacement="end" onClick={() => nav(writingEntry(recentNovel, true))}>{t("dashboard_write")}</Button>
+            <Link className="library-continue" to={writingEntry(featured)}>{t("dashboard_write")}<ArrowRightOutlined aria-hidden="true" /></Link>
+            <div className="library-recent__actions">{novelMenu(featured)}</div>
           </section>
         )}
-        <div className="library-toolbar">
+        <div className={`library-toolbar library-toolbar--${view}`}>
           <div className="library-scope-tabs" role="group" aria-label={t("library_organization")}>
             <Button type="text" aria-pressed={scope === "active"} onClick={() => setScope("active")}>{t("library_active")}<span>{activeNovels.length}</span></Button>
             <Button type="text" aria-pressed={scope === "archived"} onClick={() => setScope("archived")}>{t("library_archived")}<span>{archivedCount}</span></Button>
           </div>
           <div className="dashboard-controls">
             <Input type="search" prefix={<SearchOutlined aria-hidden="true" />} allowClear value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t("dashboard_search")} aria-label={t("dashboard_search")} />
-            <Select value={sort} onChange={setSort} aria-label={t("dashboard_sort")} options={[
+            <Select value={sort} variant="borderless" onChange={setSort} aria-label={t("dashboard_sort")} options={[
               { value: "recent", label: t("dashboard_sort_recent") }, { value: "title", label: t("dashboard_sort_title") },
             ]} />
             <div className="library-view-switch" role="group" aria-label={t("library_view")}>
@@ -229,11 +284,14 @@ export default function Dashboard() {
             </div>
           ) : (
             <div className={`library-items library-items--${view}`}>
-              {visibleNovels.map((novel) => {
+              {remaining.map((novel) => {
                 const entry = writingEntry(novel);
                 const edited = novel.last_edited_at || novel.updated_at;
                 return (
                   <Card key={novel.id} className="library-item" size="small">
+                    {view === "list" && <span className="library-cover" aria-hidden="true">
+                      <span>{novel.title || t("dashboard_untitled")}</span>
+                    </span>}
                     <div className="library-item__eyebrow" hidden={!novel.genre && !novel.is_pinned}>
                       {novel.genre && <span>{novel.genre}</span>}
                       {novel.is_pinned && <Tooltip title={t("library_pinned")}><PushpinFilled role="img" aria-label={t("library_pinned")} className="library-item__pin" /></Tooltip>}
@@ -245,27 +303,18 @@ export default function Dashboard() {
                       </div>
                       <p className="library-item__description">{novel.background?.trim() || t("library_description_empty")}</p>
                       <div className="library-item__progress">
-                        <span>{t("library_words").replace("{count}", (novel.total_words ?? 0).toLocaleString(language))}</span>
                         <span>{t("library_chapters").replace("{count}", String(novel.chapter_count ?? 0))}</span>
+                        <span aria-hidden="true">·</span>
+                        <span>{t("library_words").replace("{count}", (novel.total_words ?? 0).toLocaleString(language))}</span>
                       </div>
-                      <p className="library-item__chapter" title={novel.last_chapter_title || undefined}>
+                      {(view === "grid" || !!novel.last_chapter_id) && <p className="library-item__chapter" title={novel.last_chapter_title || undefined}>
                         {novel.last_chapter_id ? t("library_last_chapter").replace("{title}", novel.last_chapter_title || t("write_untitled_chapter")) : t("library_ready_to_write")}
-                      </p>
+                      </p>}
                     </div>
                     <div className="library-item__actions">
                       <Tooltip title={new Date(edited).toLocaleString(language)}><time dateTime={edited}>{relativeEditTime(edited, language)}</time></Tooltip>
                       <Link to={entry} className="library-continue">{t(novel.chapter_count ? "dashboard_write" : "library_start_writing")}<ArrowRightOutlined aria-hidden="true" /></Link>
-                      <Dropdown trigger={["click"]} menu={{ items: [
-                        { key: "rename", icon: <EditOutlined />, label: t("ms_rename"), onClick: () => { setRename(novel); setBookTitle(novel.title); setRenameError(""); } },
-                        { key: "pin", icon: novel.is_pinned ? <PushpinFilled /> : <PushpinOutlined />, label: t(novel.is_pinned ? "library_unpin" : "library_pin"), disabled: organizing.has(novel.id), onClick: () => organize(novel, { is_pinned: !novel.is_pinned }) },
-                        { key: "archive", icon: novel.is_archived ? <UndoOutlined /> : <InboxOutlined />, label: t(novel.is_archived ? "library_restore" : "library_archive"), disabled: organizing.has(novel.id), onClick: () => organize(novel, { is_archived: !novel.is_archived }) },
-                        { type: "divider" },
-                        { key: "settings", icon: <SettingOutlined />, label: t("nav_settings"), onClick: () => nav(`/novels/${novel.id}/settings`) },
-                        { key: "export", icon: <ExportOutlined />, label: t("dashboard_export_novel"), onClick: () => setExportNovel(novel) },
-                        { key: "delete", icon: <DeleteOutlined />, label: t("dashboard_delete_novel"), danger: true, onClick: () => showDeleteConfirm(novel) },
-                      ] }}>
-                        <Button type="text" className="library-item__more" icon={<MoreOutlined />} loading={organizing.has(novel.id)} disabled={organizing.has(novel.id)} aria-label={`${novel.title} · ${t("dashboard_more")}`} />
-                      </Dropdown>
+                      {novelMenu(novel)}
                     </div>
                   </Card>
                 );
@@ -279,6 +328,7 @@ export default function Dashboard() {
         <Input id="library-rename" maxLength={512} value={bookTitle} onChange={e => { setBookTitle(e.target.value); setRenameError(""); }} onPressEnter={saveName} />
         {renameError && <p role="alert">{renameError}</p>}
       </Modal>
+      {importing && <ImportManuscriptModal onClose={() => setImporting(false)} onImported={(novel, chapter) => nav(`/novels/${novel}/write?chapter=${chapter}`)} />}
       {exportNovel && <ExportNovelModal novel={exportNovel} onClose={() => setExportNovel(null)} />}
     </Layout>
   );

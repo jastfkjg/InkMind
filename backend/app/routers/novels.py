@@ -1,3 +1,4 @@
+import hashlib
 import logging
 from typing import Annotated
 from urllib.parse import quote
@@ -6,6 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.responses import Response, StreamingResponse
 from sqlalchemy import func, update
 from sqlalchemy.orm import Session
+from sqlalchemy.exc import IntegrityError
 
 from app.database import get_db
 from app.deps import CurrentUser
@@ -13,14 +15,14 @@ from app.language import Language
 from app.llm.llm_errors import LLMRequestError
 from app.llm.ndjson_stream import filter_think_chunks, ndjson_line
 from app.llm.providers import has_generation_configuration, resolve_llm_for_user
-from app.models import Chapter, Character, Novel
+from app.models import Chapter, Character, ManuscriptImport, Novel
 from app.schemas.ai import (
     NovelAiChatIn,
     NovelChapterSummaryInspireIn,
     NovelNamingIn,
 )
 from app.schemas.export import NovelExportPdfIn
-from app.schemas.novel import NovelCreate, NovelListResponse, NovelOut, NovelUpdate
+from app.schemas.novel import ImportedBook, ManuscriptIn, NovelCreate, NovelListResponse, NovelOut, NovelUpdate
 from app.services.novel_export_pdf import build_novel_pdf_bytes, safe_export_pdf_stem
 from app.observability.otel_ai import ai_span
 from app.services.novel_ai import (
@@ -34,6 +36,45 @@ router = APIRouter(prefix="/novels", tags=["novels"])
 log = logging.getLogger(__name__)
 
 _STREAM_HEADERS = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
+
+
+@router.post("/import", response_model=ImportedBook, status_code=201)
+def import_manuscript(body: ManuscriptIn, user: CurrentUser, db: Annotated[Session, Depends(get_db)]) -> ImportedBook:
+    title = body.title.strip()
+    if not title or not any(ch.content.strip() or ch.title.strip() or ch.volume.strip() for ch in body.chapters):
+        raise HTTPException(422, "书名和稿件内容不能为空")
+    key = (user.id, str(body.request_id))
+    fingerprint = hashlib.sha256(body.model_dump_json(exclude={"request_id"}).encode()).hexdigest()
+
+    def receipt(record: ManuscriptImport) -> ImportedBook:
+        if record.fingerprint != fingerprint:
+            raise HTTPException(409, "此导入已完成，请从作品库打开")
+        first = db.query(Chapter.id).filter(Chapter.novel_id == record.novel_id).order_by(Chapter.sort_order, Chapter.id).first()
+        if not first:
+            raise HTTPException(409, "已导入的章节已移除")
+        return ImportedBook(novel_id=record.novel_id, first_chapter_id=first.id)
+
+    previous = db.get(ManuscriptImport, key)
+    if previous:
+        return receipt(previous)
+    novel = Novel(user_id=user.id, title=title)
+    db.add(novel)
+    db.flush()
+    chapters = [Chapter(novel_id=novel.id, sort_order=index, title=ch.title.strip(),
+                        volume=ch.volume.strip(), content=ch.content) for index, ch in enumerate(body.chapters)]
+    db.add_all(chapters)
+    db.add(ManuscriptImport(user_id=user.id, request_id=key[1], novel_id=novel.id, fingerprint=fingerprint))
+    try:
+        db.flush()
+        result = ImportedBook(novel_id=novel.id, first_chapter_id=chapters[0].id)
+        db.commit()
+        return result
+    except IntegrityError:
+        db.rollback()
+        previous = db.get(ManuscriptImport, key)
+        if previous:
+            return receipt(previous)
+        raise
 
 
 @router.get("", response_model=list[NovelListResponse])

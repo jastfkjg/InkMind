@@ -2,13 +2,13 @@ import { useEffect, useState, useCallback } from "react";
 import PageHeading from "@/components/PageHeading";
 import {
   Layout, Form, InputNumber, Button, Alert, Space,
-  App as AntApp, Select, Switch, Input, Tooltip, Modal, Tag, Spin,
+  App as AntApp, Select, Switch, Input, Tooltip, Modal, Spin,
   Dropdown, Checkbox, Steps,
 } from "antd";
 import type { FormInstance } from "antd";
 import {
-  SaveOutlined, QuestionCircleOutlined,
-  PlusOutlined, DeleteOutlined, EditOutlined, MoreOutlined,
+  SaveOutlined, QuestionCircleOutlined, CheckOutlined, ControlOutlined, MessageOutlined, InfoCircleOutlined,
+  PlusOutlined, DeleteOutlined, EditOutlined, EllipsisOutlined,
 } from "@ant-design/icons";
 import ConnectionModelFields from "@/components/ConnectionModelFields";
 import RoleModelField from "@/components/RoleModelField";
@@ -113,7 +113,7 @@ function ModelRoleSection({ target, providerValue, model, models, options, busy,
   const title = t(target === "generation" ? "ai_settings_generation_ai" : "ai_settings_agent_ai");
   return <div className="ai-model-role">
     <div className="ai-model-role__heading">
-      <h2>{title}</h2>
+      <h3>{target === "generation" ? <EditOutlined aria-hidden="true" /> : <MessageOutlined aria-hidden="true" />}{title}</h3>
       <span role="status" className={feedback === "ai_settings_save_failed" ? "ai-feedback is-error" : "ai-feedback"}>
         {pending ? t("form_saving") : feedback ? t(feedback) : ""}
       </span>
@@ -142,6 +142,7 @@ export default function AiSettings() {
   const { goBackSmart, lastValidPage } = useNavigation();
   const [form] = Form.useForm<AiPreferences>();
   const [settingsSection, setSettingsSection] = useState("connections");
+  const [expandedConnection, setExpandedConnection] = useState<number | null>(null);
   const autoAuditEnabled = Form.useWatch("enable_auto_audit", form);
   const agentModeValue = Form.useWatch("agent_mode", form) as AgentMode | undefined;
   const [errorMsg, setErrorMsg] = useState("");
@@ -505,9 +506,14 @@ export default function AiSettings() {
   const generationAvailable = Boolean(providerInfo && (providerInfo.builtin.length || providerInfo.custom_llms.length));
   const agentAvailable = Boolean(providerInfo && (providerInfo.agent_builtin || providerInfo.custom_llms.some((connection) => connection.protocol === "anthropic")));
 
-  const customOptions = (providerInfo?.custom_llms || []).map((connection) => ({
+  const customConnections = providerInfo?.custom_llms || [];
+  // Keep duplicate connections identifiable without showing the model twice.
+  const providerLabel = (connection: CustomLlmInfo) => customConnections.some((other) =>
+    other.id !== connection.id && other.provider_label === connection.provider_label
+  ) ? `${connection.provider_label} #${connection.id}` : connection.provider_label;
+  const customOptions = customConnections.map((connection) => ({
     value: `custom:${connection.id}`,
-    label: `${connection.provider_label} · ${connection.default_model || connection.id}`,
+    label: providerLabel(connection),
   }));
   const generationOptions = [
     ...(providerInfo?.builtin || []).map((provider) => ({ value: `builtin:${provider.id}`, label: `${provider.label} · ${t("ai_settings_builtin_tag")}` })),
@@ -519,7 +525,7 @@ export default function AiSettings() {
   ];
 
   return (
-    <Layout className="settings-page ai-settings-page">
+    <Layout className="settings-page ai-settings-page collection-page">
       <AppHeader back={lastValidPage?.startsWith("/novels/") ? { label: t(backDestinationKey(lastValidPage)), onClick: goBackSmart } : undefined}
         showNavigation
         disabledMenuItem="settings" />
@@ -529,7 +535,10 @@ export default function AiSettings() {
         <div className="ai-settings-layout">
         <div className="settings-section-nav" role="group" aria-label={t("settings_sections")}>
           {(["connections", "preferences", "advanced"] as const).map((key) => <button type="button" key={key}
-            aria-pressed={settingsSection === key} onClick={() => setSettingsSection(key)}>{t(`settings_section_${key}`)}</button>)}
+            aria-pressed={settingsSection === key} onClick={() => setSettingsSection(key)}>
+            {key === "connections" ? <ControlOutlined aria-hidden="true" /> : key === "preferences" ? <EditOutlined aria-hidden="true" /> : <EllipsisOutlined aria-hidden="true" />}
+            {t(`settings_section_${key}`)}
+          </button>)}
         </div>
         <Form form={form} name="aiSettings" onFinish={() => void save()} layout="vertical" disabled={saving}
           className="ai-settings-surface" onValuesChange={() => { refreshDirty(); setErrorMsg(""); }} onFinishFailed={({ errorFields }) => {
@@ -546,7 +555,10 @@ export default function AiSettings() {
               <Button type="primary" icon={<PlusOutlined />} onClick={() => openAddModal()}>{t("settings_add_connection")}</Button>
             </div>}
             {(generationAvailable || agentAvailable) && <>
-              <div className="ai-section-toolbar"><p>{t("settings_models_autosave")}</p></div>
+              <div className="ai-section-toolbar">
+                <h2>{t("settings_model_roles")}</h2>
+                <p><CheckOutlined aria-hidden="true" /> {t("settings_models_autosave")}</p>
+              </div>
               <div className="ai-model-roles">
               <ModelRoleSection target="generation" providerValue={genProviderValue} model={genModel} models={genCurrentModels}
                 options={generationOptions} busy={genSaving || agentSaving || saving} pending={genSaving} feedback={genFeedback}
@@ -557,6 +569,7 @@ export default function AiSettings() {
                 revision={JSON.stringify([agentProviderValue, providerInfo])} onProviderChange={handleAgentProviderChange}
                 onModelChange={handleAgentModelChange} onAdd={() => openAddModal("anthropic")} />
               </div>
+              <p className="workspace-hint ai-role-cost">{t("llm_test_cost_short")}</p>
               <div className="ai-connection-library">
                 <div className="ai-section-toolbar"><h2>{t("ai_connections_heading")}</h2>
                   <Button icon={<PlusOutlined />} onClick={() => openAddModal()}>{t("settings_add_connection")}</Button>
@@ -565,23 +578,29 @@ export default function AiSettings() {
                 <ul className="ai-connection-list">
                   {providerInfo?.custom_llms.map((connection) => <li key={connection.id}>
                     <div className="ai-connection-row">
-                      <div className="ai-connection-identity"><strong>{connection.provider_label}</strong>
-                        <span className="ai-protocol-label">{connection.protocol === "anthropic" ? "Anthropic" : "OpenAI"}</span>
-                        {user?.generation_use_custom && user.generation_custom_llm_id === connection.id && <Tag>{t("ai_settings_generation_ai")}</Tag>}
-                        {user?.agent_use_custom && user.agent_custom_llm_id === connection.id && <Tag>{t("ai_settings_agent_ai")}</Tag>}
+                      <div className="ai-connection-identity"><strong>{providerLabel(connection)}</strong>
+                        <span className="ai-protocol-label">{t(connection.protocol === "anthropic" ? "ai_settings_protocol_anthropic" : "ai_settings_protocol_openai")}</span>
                         <span className="ai-connection-model">{connection.default_model}</span>
                       </div>
+                      <div className="ai-connection-roles">
+                        {user?.generation_use_custom && user.generation_custom_llm_id === connection.id && <span>{t("ai_settings_generation_ai")}</span>}
+                        {user?.agent_use_custom && user.agent_custom_llm_id === connection.id && <span>{t("ai_settings_agent_ai")}</span>}
+                      </div>
                       <div className="ai-connection-actions"><Button type="text" icon={<EditOutlined />} onClick={() => openEditModal(connection)}>{t("ai_settings_edit_custom")}</Button>
-                        <Dropdown trigger={["click"]} menu={{ items: [{ key: "delete", label: t("ai_settings_remove_custom"), icon: <DeleteOutlined />, danger: true,
+                        <Dropdown trigger={["click"]} menu={{ items: [{
+                          key: "details", icon: <InfoCircleOutlined />,
+                          label: t(expandedConnection === connection.id ? "settings_connection_details_hide" : "llm_details"),
+                          onClick: () => setExpandedConnection(expandedConnection === connection.id ? null : connection.id),
+                        }, { key: "delete", label: t("ai_settings_remove_custom"), icon: <DeleteOutlined />, danger: true,
                           onClick: () => modal.confirm({ title: t("ai_settings_delete_custom_confirm"), okText: t("ai_settings_confirm_delete"), cancelText: t("ai_settings_cancel"), okButtonProps: { danger: true }, onOk: () => handleDeleteCustomLlm(connection.id) }),
-                        }] }}><Button type="text" icon={<MoreOutlined />} aria-label={`${connection.provider_label} · ${t("dashboard_more")}`} /></Dropdown>
+                        }] }}><Button type="text" icon={<EllipsisOutlined />} aria-label={`${providerLabel(connection)} · ${t("dashboard_more")}`} /></Dropdown>
                       </div>
                     </div>
-                    <details className="ai-connection-details"><summary>{t("llm_details")}</summary>
+                    {expandedConnection === connection.id && <div className="ai-connection-details">
                       <dl><div><dt>{t("ai_settings_base_url")}</dt><dd>{connection.base_url || "—"}</dd></div>
                         <div><dt>{t("ai_settings_api_key")}</dt><dd>{connection.api_key || "—"}</dd></div>
                         <div><dt>{t("ai_settings_available_models")}</dt><dd>{connection.models.join(", ") || "—"}</dd></div></dl>
-                    </details>
+                    </div>}
                   </li>)}
                 </ul>
               </div>

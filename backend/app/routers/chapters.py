@@ -1,9 +1,11 @@
 import json
-from typing import Annotated, Any
+import re
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.responses import StreamingResponse
-from sqlalchemy import func, select, update
+from sqlalchemy import and_, func, or_, select, update
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session
 
 from app.database import get_db
@@ -15,11 +17,11 @@ from app.llm.metered_llm import llm_usage_session
 from app.llm.ndjson_stream import filter_think_chunks, ndjson_line
 from app.llm.sse_stream import SseEvent, SseStreamBuilder, convert_ndjson_chunk_to_sse, sse_agent_step
 from app.llm.providers import has_generation_configuration, normalize_provider_name, resolve_llm_for_user
-from app.models import Chapter, ChapterVersion, ChapterAnnotation, Novel
+from app.models import Chapter, ChapterVersion, ChapterAnnotation, ChapterReference, Character, NovelMemo, Novel
 from app.observability.otel_ai import ai_span
 from app.routers.novels import _get_owned_novel
 from app.schemas.chapter import (
-    AnnotationCreate, AnnotationOut, AnnotationState, ChapterEntry, ChapterPlacement,
+    AnnotationAnchor, AnnotationCreate, AnnotationOut, AnnotationState, ChapterEntry, ChapterPlacement, PassageHit, PassageResults, ReferencePin, ReferenceState,
     ChapterBatchGenerateIn,
     ChapterConfirmIn,
     ChapterCreate,
@@ -1010,6 +1012,38 @@ def create_chapter(
     return ch
 
 
+@router.get("/search", response_model=PassageResults)
+def search_passages(
+    novel_id: int, user: CurrentUser, db: Annotated[Session, Depends(get_db)],
+    q: Annotated[str, Query(min_length=1, max_length=256)], offset: Annotated[int, Query(ge=0)] = 0,
+    limit: Annotated[int, Query(ge=1, le=100)] = 40, exclude: int | None = None,
+) -> PassageResults:
+    _get_owned_novel(db, user.id, novel_id)
+    term = q.strip()
+    if not term:
+        return PassageResults(hits=[], more=False)
+    pattern = re.compile(re.escape(term), re.IGNORECASE)
+    rows = db.query(Chapter.id, Chapter.content).filter(Chapter.novel_id == novel_id)
+    if exclude is not None:
+        rows = rows.filter(Chapter.id != exclude)
+    # SQLite's REGEXP uses Python re, including literal Unicode case matching.
+    rows = rows.filter(Chapter.content.regexp_match("(?i)" + re.escape(term)))
+    hits: list[PassageHit] = []
+    skipped = 0
+    for chapter_id, body in rows.order_by(Chapter.sort_order, Chapter.id).yield_per(16):
+        for occurrence, match in enumerate(pattern.finditer(body)):
+            if skipped < offset:
+                skipped += 1
+                continue
+            if len(hits) == limit:
+                return PassageResults(hits=hits, more=True)
+            start, end = match.span()
+            hits.append(PassageHit(chapter_id=chapter_id, occurrence=occurrence,
+                                   before=body[max(0, start - 32):start], match=match.group(),
+                                   after=body[end:end + 55]))
+    return PassageResults(hits=hits, more=False)
+
+
 @router.get("/directory", response_model=list[ChapterEntry])
 def chapter_directory(novel_id: int, user: CurrentUser, db: Annotated[Session, Depends(get_db)]) -> list:
     _get_owned_novel(db, user.id, novel_id)
@@ -1054,6 +1088,46 @@ def organize_chapter(novel_id: int, chapter_id: int, body: ChapterPlacement, use
     return chapter_directory(novel_id, user, db)
 
 
+@router.get("/{chapter_id}/references", response_model=list[ReferencePin])
+def chapter_references(novel_id: int, chapter_id: int, user: CurrentUser,
+                       db: Annotated[Session, Depends(get_db)]) -> list[ChapterReference]:
+    get_chapter(novel_id, chapter_id, user, db)
+    return db.query(ChapterReference).filter_by(chapter_id=chapter_id).all()
+
+
+@router.put("/{chapter_id}/references/{kind}/{source_id}", status_code=204)
+def set_reference(novel_id: int, chapter_id: int, kind: Literal["person", "memo"], source_id: int,
+                  body: ReferenceState, user: CurrentUser, db: Annotated[Session, Depends(get_db)]) -> None:
+    get_chapter(novel_id, chapter_id, user, db)
+    source = db.get(Character if kind == "person" else NovelMemo, source_id)
+    if source is None or source.novel_id != novel_id:
+        raise HTTPException(404, "资料不存在")
+    values = dict(chapter_id=chapter_id, kind=kind, source_id=source_id)
+    if body.pinned:
+        db.execute(sqlite_insert(ChapterReference).values(**values).on_conflict_do_nothing())
+    else:
+        db.query(ChapterReference).filter_by(**values).delete()
+    db.commit()
+
+
+@router.get("/{chapter_id}/previous-mention", response_model=PassageHit | None)
+def previous_mention(novel_id: int, chapter_id: int, q: Annotated[str, Query(min_length=1, max_length=512)],
+                     user: CurrentUser, db: Annotated[Session, Depends(get_db)]) -> PassageHit | None:
+    chapter = get_chapter(novel_id, chapter_id, user, db)
+    pattern = re.compile(re.escape(q), re.IGNORECASE)
+    row = db.query(Chapter.id, Chapter.content).filter(
+        Chapter.novel_id == novel_id, Chapter.content.regexp_match("(?i)" + re.escape(q)),
+        or_(Chapter.sort_order < chapter.sort_order, and_(Chapter.sort_order == chapter.sort_order, Chapter.id < chapter.id))
+    ).order_by(Chapter.sort_order.desc(), Chapter.id.desc()).first()
+    if row:
+        last = None
+        for index, match in enumerate(pattern.finditer(row.content)):
+            last = PassageHit(chapter_id=row.id, occurrence=index, before=row.content[max(0, match.start()-32):match.start()],
+                              match=match.group(), after=row.content[match.end():match.end()+55])
+        return last
+    return None
+
+
 @router.get("/annotations", response_model=list[AnnotationOut])
 def list_annotations(novel_id: int, user: CurrentUser, db: Annotated[Session, Depends(get_db)]) -> list[ChapterAnnotation]:
     _get_owned_novel(db, user.id, novel_id)
@@ -1072,6 +1146,20 @@ def add_annotation(novel_id: int, chapter_id: int, body: AnnotationCreate, user:
     db.commit()
     db.refresh(annotation)
     return annotation
+
+
+@router.put("/{chapter_id}/annotations/{annotation_id}/anchor", response_model=AnnotationOut)
+def reanchor_annotation(novel_id: int, chapter_id: int, annotation_id: int, body: AnnotationAnchor,
+                        user: CurrentUser, db: Annotated[Session, Depends(get_db)]) -> ChapterAnnotation:
+    get_chapter(novel_id, chapter_id, user, db)
+    note = db.get(ChapterAnnotation, annotation_id)
+    if note is None or note.chapter_id != chapter_id:
+        raise HTTPException(404, "批注不存在")
+    if not body.quote.strip():
+        raise HTTPException(422, "请选择正文")
+    note.quote, note.start, note.prefix, note.suffix = body.quote, body.start, body.prefix, body.suffix
+    db.commit()
+    return note
 
 
 @router.patch("/{chapter_id}/annotations/{annotation_id}", response_model=AnnotationOut)

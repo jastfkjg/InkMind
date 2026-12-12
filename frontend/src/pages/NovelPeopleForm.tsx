@@ -1,29 +1,34 @@
-import { useEffect, useState } from "react";
-import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { useEffect, useRef, useState } from "react";
+import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { Form, Input, Button, Alert, App as AntApp } from "antd";
-import { SaveOutlined, ArrowLeftOutlined } from "@ant-design/icons";
+import { BulbOutlined } from "@ant-design/icons";
 import { useUnsavedForm } from "@/hooks/useUnsavedForm";
 import { useI18n } from "@/i18n";
-import { ManagementLoading, ManagementPage } from "@/components/novel/ManagementLayout";
+import { ManagementLoading, ManagementPage, RecordFooter } from "@/components/novel/ManagementLayout";
+import { EditorDirectory } from "@/components/novel/RecordNavigation";
+import { useRecordList } from "@/components/novel/useRecordList";
 import NovelAiNamingAskDock from "@/components/NovelAiNamingAskDock";
 import { apiErrorMessage, createCharacter, fetchCharacters, updateCharacter } from "@/api/client";
+
 const { TextArea } = Input;
 const emptyValues = { name: "", profile: "", notes: "" };
+
 export default function NovelPeopleForm() {
   const { t } = useI18n();
   const { message: messageApi } = AntApp.useApp();
   const { novelId, characterId } = useParams();
   const id = Number(novelId);
-  const cid = characterId ? Number(characterId) : NaN;
+  const cid = Number(characterId);
   const isEdit = Number.isFinite(cid);
   const nav = useNavigate();
   const [params] = useSearchParams();
+  const addedId = useRef<number>();
   const returnPath = `/novels/${id}/people${params.size ? `?${params}` : ""}`;
   const [form] = Form.useForm<typeof emptyValues>();
-  const [loading, setLoading] = useState(isEdit);
-  const [ready, setReady] = useState(!isEdit);
+  const { entries, loading, loadError, reload } = useRecordList(id, fetchCharacters);
+  const character = entries.find(item => item.id === cid);
   const [errorMsg, setErrorMsg] = useState("");
-  const [notFound, setNotFound] = useState(false);
+  const [showNaming, setShowNaming] = useState(false);
   const { dirty, saving, initialize, refreshDirty, saveAndContinue, leaveDialog } = useUnsavedForm({
     form, emptyValues,
     async onSave(values) {
@@ -31,62 +36,58 @@ export default function NovelPeopleForm() {
       try {
         const payload = { name: values.name, profile: values.profile || "", notes: values.notes || "" };
         if (isEdit) await updateCharacter(id, cid, payload);
-        else await createCharacter(id, payload);
+        else addedId.current = (await createCharacter(id, payload)).id;
         messageApi.success(t(isEdit ? "peopleform_saved" : "peopleform_added"));
       } catch (error) { setErrorMsg(apiErrorMessage(error)); throw error; }
     },
   });
   useEffect(() => {
-    let active = true;
-    setErrorMsg("");
-    setNotFound(false);
-    setReady(!isEdit);
-    setLoading(isEdit);
-    if (!isEdit) { initialize(emptyValues); return; }
-    void fetchCharacters(id).then(list => {
-      if (!active) return;
-      const character = list.find(item => item.id === cid);
-      if (!character) { setNotFound(true); return; }
-      initialize({ name: character.name, profile: character.profile || "", notes: character.notes || "" });
-      setReady(true);
-    }).catch(error => { if (active) setErrorMsg(apiErrorMessage(error)); })
-      .finally(() => { if (active) setLoading(false); });
-    return () => { active = false; };
-  }, [id, cid, isEdit, initialize]);
-  async function onFinish() { await saveAndContinue(() => nav(returnPath)); }
+    if (character) initialize({ name: character.name, profile: character.profile || "", notes: character.notes || "" });
+  }, [character, initialize]);
+
+  function returnToSavedEntry() {
+    const selected = addedId.current ?? cid;
+    const next = new URLSearchParams(params);
+    next.set("selected", String(selected));
+    nav(`/novels/${id}/people?${next}`);
+  }
+
+  const ready = !isEdit || Boolean(character);
   return (
-    <ManagementPage title={t(isEdit ? "peopleform_edit_character" : "peopleform_new_character")}
-      className="novel-management-page--form"
-      action={<Link className="novel-back-link" to={returnPath}><ArrowLeftOutlined />{t("peopleform_back_to_list")}</Link>}>
+    <ManagementPage className="novel-management-page--form"
+      title={t(isEdit ? "record_character" : "peopleform_new_character")}
+      back={{ path: returnPath, label: t("peopleform_back_to_list") }}
+      action={ready && <Button type="text" icon={<BulbOutlined aria-hidden />} className="record-inspiration"
+        aria-expanded={showNaming} aria-controls="character-naming" onClick={() => setShowNaming(open => !open)}>
+        {t("management_ai_inspiration")}
+      </Button>}>
+      <EditorDirectory entries={entries} selectedId={character?.id} />
       {leaveDialog}
-      {notFound && <Alert type="error" showIcon title={t("peopleform_character_not_found")} />}
+      {loadError && <Alert type="error" showIcon title={t("peopleform_loading_failed")} description={loadError}
+        action={<Button size="small" onClick={reload}>{t("management_retry")}</Button>} />}
+      {!ready && !loading && !loadError && <Alert type="error" showIcon title={t("peopleform_character_not_found")} />}
       {errorMsg && <Alert title={t("peopleform_save_failed")} description={errorMsg} type="error" showIcon />}
-      {loading && <ManagementLoading label={t("peopleform_loading_character")} />}
-      <Form hidden={loading} form={form} name="characterForm" onFinish={onFinish} onValuesChange={refreshDirty} disabled={saving || !ready} layout="vertical"
-        className="novel-form-surface novel-form-surface--compact" initialValues={{ name: "", profile: "", notes: "" }}>
-          <Form.Item name="name" label={t("peopleform_character_name")}
-            rules={[{ required: true, whitespace: true, message: t("peopleform_name_required") }]}>
-            <Input placeholder={t("peopleform_name_placeholder")} />
-          </Form.Item>
-          <details className="novel-ai-tools">
-            <summary>{t("management_ai_inspiration")}</summary>
-            <NovelAiNamingAskDock novelId={id} />
-          </details>
-          <Form.Item name="profile" label={t("peopleform_personality")} tooltip={t("peopleform_personality_tooltip")}>
-            <TextArea autoSize={{ minRows: 6, maxRows: 16 }} placeholder={t("peopleform_personality_placeholder")} />
-          </Form.Item>
-          <Form.Item name="notes" label={t("peopleform_other_notes")} tooltip={t("peopleform_notes_tooltip")}>
-            <TextArea autoSize={{ minRows: 3, maxRows: 10 }} placeholder={t("management_character_notes_placeholder")} />
-          </Form.Item>
-        <footer className="novel-form-footer">
-          <p role="status" className={dirty ? "novel-form-status is-dirty" : "novel-form-status"}>{saving || dirty || isEdit ? t(saving ? "form_saving" : dirty ? "form_unsaved" : "form_saved") : ""}</p>
-          <div className="novel-form-footer__actions">
-            <Button onClick={() => nav(returnPath)}>{t("peopleform_cancel")}</Button>
-            <Button type="primary" htmlType="submit" loading={saving} icon={<SaveOutlined />}>
-              {t(isEdit ? "peopleform_save_changes" : "peopleform_add_character")}
-            </Button>
-          </div>
-        </footer>
+      {loading && isEdit && <ManagementLoading label={t("peopleform_loading_character")} />}
+      <Form hidden={!ready} form={form} name="characterForm" onFinish={() => void saveAndContinue(returnToSavedEntry)}
+        onValuesChange={refreshDirty} disabled={saving || !ready} layout="vertical" initialValues={emptyValues}
+        className="novel-form-surface novel-form-surface--compact">
+        <Form.Item name="name" className="record-title"
+          rules={[{ required: true, whitespace: true, message: t("peopleform_name_required") }]}>
+          <Input aria-label={t("peopleform_character_name")} aria-required="true" variant="borderless"
+            placeholder={t("peopleform_name_placeholder")} />
+        </Form.Item>
+        <div id="character-naming" className="novel-ai-tools" hidden={!showNaming}>
+          <NovelAiNamingAskDock novelId={id} />
+        </div>
+        <Form.Item name="profile" label={t("peopleform_personality")} tooltip={t("peopleform_personality_tooltip")}>
+          <TextArea autoSize={{ minRows: 4, maxRows: 16 }} placeholder={t("peopleform_personality_placeholder")} />
+        </Form.Item>
+        <Form.Item name="notes" label={t("record_character_notes")} tooltip={t("peopleform_notes_tooltip")}>
+          <TextArea autoSize={{ minRows: 3, maxRows: 10 }} placeholder={t("management_character_notes_placeholder")} />
+        </Form.Item>
+        <RecordFooter dirty={dirty} saving={saving} create={!isEdit}
+          action={<Button type="text" onClick={() => nav(returnPath)}>{t("peopleform_cancel")}</Button>}
+          submitLabel={t(isEdit ? "peopleform_save_changes" : "peopleform_add_character")} />
       </Form>
     </ManagementPage>
   );

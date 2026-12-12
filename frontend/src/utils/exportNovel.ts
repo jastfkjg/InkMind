@@ -27,6 +27,18 @@ export function chaptersForScope(
   return sorted.filter((c) => selectedIds.has(c.id));
 }
 
+export function parseChapterRange(value: string, count: number): number[] | null {
+  const picked = new Set<number>();
+  for (const part of value.normalize("NFKC").split(/[,，、]/)) {
+    const match = /^\s*(\d+)\s*(?:[-–—至]\s*(\d+)\s*)?$/.exec(part);
+    if (!match) return null;
+    const start = Number(match[1]), end = Number(match[2] || match[1]);
+    if (start < 1 || end < start || end > count) return null;
+    for (let i = start; i <= end; i++) picked.add(i);
+  }
+  return [...picked];
+}
+
 type ManuscriptOptions = { includeBackground?: boolean; language?: string; chapterNumbers?: ReadonlyMap<number, number> };
 
 function chapterHeading(chapter: Chapter, index: number, options: ManuscriptOptions) {

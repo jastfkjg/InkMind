@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.deps import CurrentUser
-from app.models import Character
+from app.models import ChapterReference, Character
 from app.routers.novels import _get_owned_novel
 from app.schemas.character import (
     CharacterCreate,
@@ -73,5 +73,6 @@ def delete_character(
     c = db.get(Character, character_id)
     if c is None or c.novel_id != novel_id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="人物不存在")
+    db.query(ChapterReference).filter_by(kind="person", source_id=c.id).delete()
     db.delete(c)
     db.commit()
