@@ -5,6 +5,7 @@ from app.database import get_db
 from app.deps import CurrentUser
 from app.models import BackgroundTask, Chapter, Novel, User
 from app.services.task_retry import retry_background_task
+from app.services.generation_context import selected_context
 from app.schemas.background_task import (
     BackgroundTaskOut,
     CreateBatchTaskIn,
@@ -80,10 +81,12 @@ def create_single_task(
             detail="作品不存在",
         )
     
-    if body.chapter_id is not None and not db.query(Chapter).filter_by(id=body.chapter_id, novel_id=novel.id).first():
+    target = db.query(Chapter).filter_by(id=body.chapter_id, novel_id=novel.id).first() if body.chapter_id else None
+    if body.chapter_id is not None and target is None:
         raise HTTPException(404, "章节不存在")
     if body.preview_only and body.chapter_id is None:
         raise HTTPException(422, "生成审阅稿需要指定章节。")
+    selected_context(db, novel, target, body.context_keys)
     task = start_single_chapter_task(
         db,
         user_id=user.id,
@@ -96,6 +99,7 @@ def create_single_task(
         word_count=body.word_count or user.default_chapter_word_count,
         agent_mode=user.agent_mode,
         max_iterations=user.max_llm_iterations,
+        context_keys=body.context_keys,
     )
     
     db.refresh(task)
@@ -126,6 +130,14 @@ def create_batch_task(
             detail="批量章节数必须在 1-20 之间",
         )
     
+    anchor = None
+    if body.after_chapter_id is not None:
+        anchor = db.query(Chapter).filter_by(id=body.after_chapter_id, novel_id=novel.id).first()
+        if anchor is None:
+            raise HTTPException(404, "章节不存在")
+    selected_context(
+        db, novel, anchor, body.context_keys, include_anchor=bool(anchor and (anchor.content or "").strip()),
+    )
     task = start_batch_chapters_task(
         db,
         user_id=user.id,
@@ -136,6 +148,7 @@ def create_batch_task(
         word_count=body.word_count or user.default_chapter_word_count,
         agent_mode=user.agent_mode,
         max_iterations=user.max_llm_iterations,
+        context_keys=body.context_keys,
     )
     
     db.refresh(task)

@@ -20,6 +20,7 @@ from app.models import (
     User,
 )
 from app.schemas.background_task import BatchPlanChapter
+from app.services.generation_context import batch_continuation, generation_memory, selected_context
 from app.services.chapter_gen import (
     plan_batch_chapters,
     run_direct_chapter_generation,
@@ -259,7 +260,7 @@ def _run_single_chapter_task(
             return
 
         user = db.query(User).filter(User.id == user_id).first()
-        novel = db.query(Novel).filter(Novel.id == novel_id).first()
+        novel = db.query(Novel).filter_by(id=novel_id, user_id=user_id).first()
         
         if not user or not novel:
             _update_task_status_safe(db, task, "failed", error_message="用户或作品不存在")
@@ -272,6 +273,10 @@ def _run_single_chapter_task(
                 _update_task_status_safe(db, task, "failed", error_message="目标章节已不存在，请返回作品重新生成。")
                 return
 
+        keys = json.loads(task.request_json or "{}").get("context_keys")
+        context = selected_context(db, novel, target_chapter, keys)
+        if context is not None:
+            agent_mode = "direct"
         _update_task_status_safe(db, task, "running", progress_message="准备生成章节...")
 
         provider_name = normalize_provider_name(None, user)
@@ -315,6 +320,7 @@ def _run_single_chapter_task(
                     llm=llm,
                     fixed_title=fixed_title,
                     word_count=word_count,
+                    context=context,
                     save_to_db=not preview_only,
                 ):
                     if isinstance(item, Chapter):
@@ -421,7 +427,7 @@ def _run_batch_chapters_task(
             return
 
         user = db.query(User).filter(User.id == user_id).first()
-        novel = db.query(Novel).filter(Novel.id == novel_id).first()
+        novel = db.query(Novel).filter_by(id=novel_id, user_id=user_id).first()
         
         if not user or not novel:
             _update_task_status_safe(db, task, "failed", error_message="用户或作品不存在")
@@ -431,6 +437,20 @@ def _run_batch_chapters_task(
         if after_chapter_id:
             after_chapter = db.query(Chapter).filter_by(id=after_chapter_id, novel_id=novel_id).first()
 
+            if after_chapter is None:
+                _update_task_status_safe(db, task, "failed", error_message="起始章节已不存在，请返回作品重新生成。")
+                return
+
+        keys = json.loads(task.request_json or "{}").get("context_keys")
+        include_anchor = bool(after_chapter and (after_chapter.content or "").strip())
+
+        def resolve_context() -> str | None:
+            return selected_context(db, novel, after_chapter, keys, include_anchor=include_anchor)
+
+        plan_context = resolve_context()
+        start_memory = generation_memory(db, novel, after_chapter, include_anchor=include_anchor)
+        if plan_context is not None:
+            agent_mode = "direct"
         _update_task_status_safe(db, task, "running", progress_message="正在规划批量章节...")
 
         provider_name = normalize_provider_name(None, user)
@@ -454,7 +474,10 @@ def _run_batch_chapters_task(
             else:
                 plan = plan_batch_chapters(
                     db=db, novel=novel, llm=llm, total_summary=total_summary,
-                    chapter_count=chapter_count, after_chapter=after_chapter,
+                    chapter_count=chapter_count,
+                    after_chapter=after_chapter if include_anchor else None,
+                    memory=start_memory,
+                    context=plan_context,
                 )
                 task.batch_plan_json = json.dumps(plan, ensure_ascii=False)
                 for idx, chapter_plan in enumerate(plan):
@@ -506,6 +529,16 @@ def _run_batch_chapters_task(
                     chapter_out: Chapter | None = None
                     chapter_title = chapter_plan.get("title")
                     chapter_summary = chapter_plan.get("summary", "")
+                    # Recheck author permissions on every chapter and retry. A
+                    # completed item's draft is the only additional source.
+                    context = resolve_context()
+                    if context is not None:
+                        previous = next((ti for ti in task.task_items
+                                         if ti.sort_order == idx - 1 and ti.status == "completed"), None)
+                        if previous is not None:
+                            context = batch_continuation(
+                                context, previous.generated_title or "", previous.generated_content or "",
+                            )
                     new_sort_order = _reserve_batch_chapter_order(db, task, idx, after_chapter)
 
                     logger.info(f"Generating chapter {idx + 1}/{chapter_count} for task {task_id}")
@@ -517,6 +550,7 @@ def _run_batch_chapters_task(
                             chapter_summary=chapter_summary,
                             target_chapter=None,
                             new_sort_order=new_sort_order,
+                            memory=start_memory if idx == 0 else None,
                             llm=chapter_llm,
                             fixed_title=chapter_title,
                             max_iterations=max_iterations,
@@ -531,10 +565,12 @@ def _run_batch_chapters_task(
                             chapter_summary=chapter_summary,
                             target_chapter=None,
                             new_sort_order=new_sort_order,
+                            memory=start_memory if idx == 0 else None,
                             llm=chapter_llm,
                             fixed_title=chapter_title,
                             word_count=word_count,
                             save_to_db=True,
+                            context=context,
                         ):
                             if isinstance(item, Chapter):
                                 chapter_out = item
@@ -545,6 +581,7 @@ def _run_batch_chapters_task(
                             chapter_summary=chapter_summary,
                             target_chapter=None,
                             new_sort_order=new_sort_order,
+                            memory=start_memory if idx == 0 else None,
                             llm=chapter_llm,
                             fixed_title=chapter_title,
                             max_iterations=max_iterations,
@@ -626,6 +663,7 @@ def start_single_chapter_task(
     agent_mode: str = "flexible",
     max_iterations: int = 10,
     preview_only: bool = False,
+    context_keys: list[str] | None = None,
 ) -> BackgroundTask:
     """启动单章节后台生成任务"""
     task = BackgroundTask(
@@ -634,6 +672,7 @@ def start_single_chapter_task(
         task_type="single_chapter",
         request_json=json.dumps({"chapter_id": chapter_id, "preview_only": preview_only, "title": title, "summary": summary,
                                  "fixed_title": fixed_title, "word_count": word_count,
+                                 "context_keys": context_keys,
                                  "agent_mode": agent_mode, "max_iterations": max_iterations}, ensure_ascii=False),
         status="pending",
         title=title,
@@ -684,6 +723,7 @@ def start_batch_chapters_task(
     word_count: int | None,
     agent_mode: str = "flexible",
     max_iterations: int = 10,
+    context_keys: list[str] | None = None,
 ) -> BackgroundTask:
     """启动批量章节后台生成任务"""
     task = BackgroundTask(
@@ -692,6 +732,7 @@ def start_batch_chapters_task(
         task_type="batch_chapters",
         request_json=json.dumps({"after_chapter_id": after_chapter_id, "total_summary": total_summary,
                                  "chapter_count": chapter_count, "word_count": word_count,
+                                 "context_keys": context_keys,
                                  "agent_mode": agent_mode, "max_iterations": max_iterations}, ensure_ascii=False),
         status="pending",
         summary=total_summary,

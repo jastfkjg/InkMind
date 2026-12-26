@@ -54,7 +54,6 @@
 
 .app-header__left { display: flex; align-items: center; gap: 16px; min-width: 0; }
 .app-header .app-header__back { flex-shrink: 0; height: 40px; color: var(--ink); }
-.app-header .app-assistant-entry { height: 40px; color: var(--muted); }
 :is(.settings-page, .management-page, .ops-page) .app-header h3 { font-family: var(--font-ui) !important; font-size: 21px !important; font-weight: 600; }
 :is(.settings-page, .management-page, .ops-page) .app-header__left > div > .anticon { font-size: 22px !important; }
 :is(.settings-page, .management-page, .ops-page) .ant-card-head .ant-typography { font-family: var(--font-ui); font-size: 17px !important; font-weight: 600; }
@@ -80,12 +79,7 @@
 @media (max-width: 760px) {
   .app-header__left { gap: 8px; }
   .app-header .app-header__back { max-width: 135px; overflow: hidden; }
-  .app-header .app-assistant-entry { min-width: 40px; padding-inline: 8px; }
-  .app-header .app-assistant-entry > span:not(.anticon):not(.ant-btn-icon) { display: none; }
-}
-@media (min-width: 761px) and (max-width: 1100px) {
-  .app-header .app-assistant-entry { min-width: 40px; padding-inline: 8px; }
-  .app-header .app-assistant-entry > span:not(.anticon):not(.ant-btn-icon) { display: none; }
+  .workspace-header .studio-return .workspace-label { display: none; }
 }
 
 /* Shared novel navigation stays compact across writing and reference pages. */

@@ -1,0 +1,55 @@
+/* The conversation and manuscript share the existing resizable tools column. */
+.paper-ui .write-layout .workspace-header .desk-studio {
+  white-space: nowrap;
+  color: var(--paper-accent-text);
+  margin-inline-start: 5px;
+  padding-inline: 12px;
+}
+.paper-ui .write-layout .workspace-header .desk-studio[aria-expanded="true"] {
+  background: var(--desk-active);
+}
+.desk-studio-short { display: none; }
+
+/* Header space also changes when the author drags the chapter pane. */
+.write-layout .workspace-header { container-type: inline-size; }
+@container (max-width: 1030px) {
+  .write-layout .workspace-actions button:not(.desk-ai) .workspace-label { display: none; }
+  .write-layout .workspace-tabs { white-space: nowrap; gap: 14px; }
+}
+@container (max-width: 825px) {
+  .write-layout .workspace-actions .desk-ai .workspace-label,
+  .write-layout .workspace-header .workspace-actions .desk-pinned { display: none; }
+}
+@container (max-width: 720px) {
+  .paper-ui .write-layout .workspace-header .workspace-tabs { display: none; }
+  .paper-ui .write-layout .workspace-header .workspace-mobile-book {
+    display: flex;
+    min-width: 0;
+    overflow: hidden;
+    color: var(--ink);
+    font: 600 17px/1.4 var(--paper-title-font);
+  }
+}
+@media (max-width: 899px) {
+  .paper-ui .write-layout .workspace-header .desk-studio {
+    margin: 0;
+    padding-inline: 7px;
+  }
+  .paper-ui .write-layout .write-stage .write-studio-panel {
+    position: fixed;
+    inset: var(--studio-top, 0) 0 auto;
+    height: var(--studio-height, 100dvh);
+    padding-bottom: env(safe-area-inset-bottom);
+    border: 0;
+    z-index: 950;
+    overflow: hidden;
+  }
+}
+@media (max-width: 600px) {
+  .desk-studio .desk-studio-short { display: inline; }
+  .desk-studio .desk-studio-label,
+  .desk-studio .anticon,
+  .paper-ui .write-layout .workspace-header .desk-assistant {
+    display: none;
+  }
+}

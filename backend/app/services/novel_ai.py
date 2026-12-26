@@ -165,20 +165,26 @@ def novel_chapter_summary_inspire_messages(
     
     prev_block = "\n\n".join(lines) if lines else get_prompt("summary_inspire_no_previous", language)
     
+    title = novel.title or get_prompt("common_untitled", language)
+    bg_display = bg or get_prompt("common_not_filled", language)
+    ws_display = ws or get_prompt("common_not_filled", language)
+
+    context = (
+        get_prompt("summary_inspire_user_intro", language, title=title, genre=genre, background=bg_display, writing_style=ws_display) +
+        get_prompt("summary_inspire_user_previous", language, previous_summaries=prev_block)
+    )
+    return summary_inspire_from_context(context, chapter_count, language)
+
+
+def summary_inspire_from_context(context: str, chapter_count: int, language: str) -> tuple[str, str]:
     if chapter_count <= 1:
         system = get_prompt("summary_inspire_system_single", language)
         closing = get_prompt("summary_inspire_closing_single", language)
     else:
         system = get_prompt("summary_inspire_system_multi", language)
         closing = get_prompt("summary_inspire_closing_multi", language, chapter_count=chapter_count)
-    
-    title = novel.title or get_prompt("common_untitled", language)
-    bg_display = bg or get_prompt("common_not_filled", language)
-    ws_display = ws or get_prompt("common_not_filled", language)
-    
     user_msg = (
-        get_prompt("summary_inspire_user_intro", language, title=title, genre=genre, background=bg_display, writing_style=ws_display) +
-        get_prompt("summary_inspire_user_previous", language, previous_summaries=prev_block) +
+        context + "\n\n" +
         get_prompt("summary_inspire_user_chapter_count", language, chapter_count=chapter_count) +
         closing
     )

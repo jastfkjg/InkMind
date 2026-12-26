@@ -1,13 +1,15 @@
 import hashlib
 import json
 from datetime import datetime, timezone
-from typing import Literal
+from typing import Any, Literal
 
 from sqlalchemy import (
     String,
     Text,
     Integer,
     ForeignKey,
+    JSON,
+    UniqueConstraint,
     DateTime,
     Boolean,
     false,
@@ -98,10 +100,73 @@ class User(Base):
     token_quota_reserved: Mapped[int] = mapped_column(Integer, default=0)
 
     novels: Mapped[list["Novel"]] = relationship("Novel", back_populates="owner", cascade="all, delete-orphan")
+    studio_threads: Mapped[list["StudioThread"]] = relationship(cascade="all, delete-orphan")
+    studio_preference: Mapped["StudioPreference | None"] = relationship(cascade="all, delete-orphan")
     custom_llms: Mapped[list["UserCustomLLM"]] = relationship("UserCustomLLM", back_populates="owner", cascade="all, delete-orphan", foreign_keys="[UserCustomLLM.user_id]")
     llm_usage_events: Mapped[list["LLMUsageEvent"]] = relationship(
         "LLMUsageEvent", back_populates="user", cascade="all, delete-orphan"
     )
+
+
+class StudioPreference(Base):
+    __tablename__ = "studio_preferences"
+
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    instructions: Mapped[str] = mapped_column(Text, default="")
+
+
+class StudioThread(Base):
+    __tablename__ = "studio_threads"
+    __table_args__ = {"sqlite_autoincrement": True}
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    title: Mapped[str] = mapped_column(String(120))
+    # A conversation can predate any book and outlive one of its sources.
+    novel_ids: Mapped[list[int]] = mapped_column(JSON, default=list)
+    chapter_id: Mapped[int | None] = mapped_column(Integer)
+    scope_identity: Mapped[dict[str, str]] = mapped_column(JSON, default=dict)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc))
+    running_id: Mapped[str | None] = mapped_column(String(36))
+    started_at: Mapped[datetime | None] = mapped_column(DateTime)
+    pending_message: Mapped[str | None] = mapped_column(Text)
+    pending_request_id: Mapped[str | None] = mapped_column(String(36))
+    messages: Mapped[list["StudioMessage"]] = relationship(
+        order_by="StudioMessage.id", cascade="all, delete-orphan"
+    )
+
+
+class StudioMessage(Base):
+    __tablename__ = "studio_messages"
+    __table_args__ = (UniqueConstraint("thread_id", "request_id"), {"sqlite_autoincrement": True})
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    thread_id: Mapped[int] = mapped_column(ForeignKey("studio_threads.id", ondelete="CASCADE"), index=True)
+    request_id: Mapped[str | None] = mapped_column(String(36))
+    role: Mapped[str] = mapped_column(String(16))
+    content: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc))
+    sources: Mapped[list[str]] = mapped_column(JSON, default=list)
+    links: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
+    actions: Mapped[list["StudioAction"]] = relationship(
+        order_by="StudioAction.id", cascade="all, delete-orphan"
+    )
+
+
+class StudioAction(Base):
+    __tablename__ = "studio_actions"
+    __table_args__ = {"sqlite_autoincrement": True}
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    message_id: Mapped[int] = mapped_column(ForeignKey("studio_messages.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(String(32))
+    status: Mapped[str] = mapped_column(String(16), default="pending")
+    novel_id: Mapped[int | None] = mapped_column(Integer)
+    chapter_id: Mapped[int | None] = mapped_column(Integer)
+    payload: Mapped[dict[str, Any]] = mapped_column(JSON)
+    before: Mapped[dict[str, Any] | None] = mapped_column(JSON)
+    # Only the server writes these resource identities and revision guards.
+    checkpoint: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
 
 
 class Novel(Base):
@@ -128,6 +193,8 @@ class Novel(Base):
         order_by="Chapter.sort_order",
     )
     import_receipts: Mapped[list["ManuscriptImport"]] = relationship(cascade="all, delete-orphan")
+    memories: Mapped[list["StoryMemory"]] = relationship(cascade="all, delete-orphan")
+    memory_extractions: Mapped[list["MemoryExtraction"]] = relationship(cascade="all, delete-orphan")
     characters: Mapped[list["Character"]] = relationship(
         "Character", back_populates="novel", cascade="all, delete-orphan"
     )
@@ -238,6 +305,42 @@ class NovelMemo(Base):
     )
 
     novel: Mapped["Novel"] = relationship("Novel", back_populates="memos")
+
+
+class StoryMemory(Base):
+    __tablename__ = "story_memories"
+    __table_args__ = {"sqlite_autoincrement": True}
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    novel_id: Mapped[int] = mapped_column(ForeignKey("novels.id", ondelete="CASCADE"), index=True)
+    layer: Mapped[str] = mapped_column(String(16))
+    title: Mapped[str] = mapped_column(String(120))
+    content: Mapped[str] = mapped_column(Text)
+    volume: Mapped[str] = mapped_column(String(120), default="")
+    status: Mapped[str] = mapped_column(String(16), default="pending")
+    # Keep missing chapter IDs and their identities as tombstones. A cascade would
+    # lose author notes, and SET NULL could make a restricted note public.
+    source_chapter_id: Mapped[int | None] = mapped_column(Integer)
+    source_created_at: Mapped[datetime | None] = mapped_column(DateTime)
+    source_updated_at: Mapped[datetime | None] = mapped_column(DateTime)
+    source_revision: Mapped[str | None] = mapped_column(String(64))
+    secret: Mapped[bool] = mapped_column(Boolean, default=False)
+    reveal_chapter_id: Mapped[int | None] = mapped_column(Integer)
+    reveal_created_at: Mapped[datetime | None] = mapped_column(DateTime)
+    extraction_key: Mapped[str | None] = mapped_column(String(64), index=True)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime, default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc)
+    )
+
+
+class MemoryExtraction(Base):
+    """One short-lived claim or completed receipt per chapter version, even for empty results."""
+    __tablename__ = "memory_extractions"
+
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    novel_id: Mapped[int] = mapped_column(ForeignKey("novels.id", ondelete="CASCADE"), index=True)
+    started_at: Mapped[datetime] = mapped_column(DateTime)
+    completed: Mapped[bool] = mapped_column(Boolean, default=False)
 
 
 class LLMUsageEvent(Base):

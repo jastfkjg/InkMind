@@ -13,7 +13,7 @@ const requests = [];
 globalThis.fetch = async (url, options) => {
   requests.push({ url, body: JSON.parse(options.body) });
   const isSse = url.includes('generate-sse') || url.includes('/agent/chat');
-  return new Response(isSse ? 'event: done\ndata: {}\n\n' : '{"chapters":[]}\n');
+  return new Response(isSse ? 'event: done\ndata: {}\n\n' : '{"chapters":[],"preview":{},"text":"内容"}\n');
 };
 client.api.defaults.adapter = async (config) => {
   requests.push({ url: config.url, body: JSON.parse(config.data) });
@@ -36,5 +36,22 @@ test('chapter length reaches all generation transports, while omitted values inh
     const connection = await client.agentChat(1, 'session', '写一章', {}, { targetWordCount: count });
     assert.equal(requests.at(-1).body.target_word_count, expected);
     connection.close();
+  }
+});
+
+test('automatic, empty and custom reference choices survive all chapter transports', async () => {
+  for (const context_keys of [undefined, [], ['person:1:v3', 'memory:5:v2']]) {
+    const first = requests.length;
+    await client.generateChapter(1, '概要', { chapterId: 7, contextKeys: context_keys });
+    await client.generateChapterSse(1, '概要', {}, { chapterId: 7, contextKeys: context_keys });
+    await client.generateChapterBatch(1, { after_chapter_id: 7, chapter_count: 2, total_summary: '总概要', context_keys });
+    await client.createSingleBackgroundTask({ novel_id: 1, chapter_id: 7, summary: '概要', context_keys });
+    await client.createBatchBackgroundTask({ novel_id: 1, after_chapter_id: 7, chapter_count: 2, total_summary: '概要', context_keys });
+    await client.novelAiChapterSummaryInspire(1, { chapter_id: 7, chapter_count: 1, context_keys });
+    await client.previewChapterRevision(1, 7, '继续', null, 'append', {}, context_keys);
+    await client.previewChapterRevision(1, 7, '精简', null, 'rewrite', {}, context_keys);
+    await client.chapterSelectionAi(1, 7, { mode: 'expand', selected_text: '选文', chapter_content: '原文', context_keys });
+    assert.equal(requests.length - first, 9);
+    for (const { body, url } of requests.slice(first)) assert.deepEqual(body.context_keys, context_keys, url);
   }
 });

@@ -23,10 +23,11 @@ from app.schemas.ai import (
 )
 from app.schemas.export import NovelExportPdfIn
 from app.schemas.novel import ImportedBook, ManuscriptIn, NovelCreate, NovelListResponse, NovelOut, NovelUpdate
+from app.services.generation_context import generation_memory
 from app.services.novel_export_pdf import build_novel_pdf_bytes, safe_export_pdf_stem
 from app.observability.otel_ai import ai_span
 from app.services.novel_ai import (
-    novel_chapter_summary_inspire_messages,
+    summary_inspire_from_context,
     novel_naming_messages,
     novel_writing_chat_messages,
 )
@@ -230,28 +231,19 @@ def novel_ai_chapter_summary_inspire_ep(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="请在 AI 设置中配置并选择可用的正文生成模型",
         )
-    chapters = (
-        db.query(Chapter)
-        .filter(Chapter.novel_id == novel_id)
-        .order_by(Chapter.sort_order, Chapter.id)
-        .all()
-    )
-    previous: list[Chapter]
+    current = None
     if body.chapter_id is not None:
-        idx = next((i for i, c in enumerate(chapters) if c.id == body.chapter_id), None)
-        if idx is None:
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="章节不存在")
-        current = chapters[idx]
-        include_current = body.chapter_count > 1 and bool((current.content or "").strip())
-        previous = chapters[: idx + 1] if include_current else chapters[:idx]
-    else:
-        previous = chapters
-    system, user_msg = novel_chapter_summary_inspire_messages(
-        novel,
-        previous,
-        chapter_count=body.chapter_count,
-        language=language,
+        current = db.query(Chapter).filter_by(id=body.chapter_id, novel_id=novel_id, deleted_at=None).first()
+        if current is None:
+            raise HTTPException(404, "章节不存在")
+    elif body.context_keys is not None:
+        raise HTTPException(422, "请先指定参考资料所属章节")
+    batch = body.batch or body.chapter_count > 1
+    memory = generation_memory(
+        db, novel, current, include_anchor=bool(batch and current and (current.content or "").strip()),
     )
+    context = memory.materials("", language=language).render(body.context_keys)
+    system, user_msg = summary_inspire_from_context(context, body.chapter_count, language)
 
     def gen():
         try:

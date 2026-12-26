@@ -10,7 +10,7 @@
 [![React](https://img.shields.io/badge/React-18-61dafb.svg)](https://react.dev/)
 [![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-red.svg)](LICENSE)
 
-**A low-distraction workspace for long-form fiction.** Keep your prose at the center, with novel settings, characters, memos, AI assistance, version history, and export close at hand.
+**A low-distraction workspace for long-form fiction.** Develop an idea into an outline, a cast, and an opening scene with AI, then switch to the chapter editor whenever you want to write on your own.
 
 [Features](#features) · [Preview](#preview) · [Desktop](#local-macos-desktop-app) · [Quick Start](#quick-start) · [Configuration](#configuration) · [Development Guide](#development-guide)
 
@@ -21,6 +21,16 @@
 ---
 
 ## Features
+
+### Studio
+
+InkMind opens in **Studio** (`/chat`), where you can resume a conversation from **Recent chats**. You can also go to the library (`/library`) and choose **Discuss this book** from a book’s menu.
+
+- **Start with an idea.** Try “I’m writing a mystery about a lost-and-found clerk. Develop the cast, outline the first three chapters, and draft the opening scene.” Choose **Review draft** to edit the result, then **Create book from draft**. The outline becomes a memo.
+- **Continue or manage a book.** Select up to 20 books and optionally choose a chapter in the first. Compare books, archive a book, or select a chapter and ask “Continue from the ending without revealing who sent the letter” or “Write the next chapter.”
+- **Switch to the editor.** On larger screens, choose **Write together** to keep the same conversation open or **Write solo** to focus on the manuscript. Select up to 12,000 characters in the editor and open **Studio** to request a rewrite.
+
+Studio waits for your approval before changing a book. Compare revisions with the original, edit the draft, or ask for another pass. A draft can’t overwrite a newer chapter revision. You can undo accepted changes in the chat. Undoing a new book archives it, and undoing a new chapter moves it to the trash.
 
 ### Focused Writing
 
@@ -33,7 +43,7 @@
 
 ### AI Writing Assistance
 
-Chat with the AI assistant about your novel using context from settings, chapters, characters, and memos. Ask it to continue a chapter or check for issues, follow its progress, and stop tasks when needed.
+The chapter editor also offers these AI tools alongside Studio.
 
 | Capability | Use |
 | --- | --- |
@@ -134,9 +144,9 @@ Screenshots use fictional demo data; model connections are illustrative. See [ca
 
 The desktop app requires no registration or login. Works are stored locally and do not sync with Web deployments. The installer includes the Python backend, so no additional runtime is needed.
 
-Open **AI Settings → Models & connections**, click Add connection, and enter your credentials. Then choose separate models for text generation and the assistant. The assistant requires an Anthropic-compatible connection; see [in-app AI settings](#in-app-ai-settings). Desktop provides no built-in models and does not read model credentials from `.env`.
+To write with AI, open **AI Settings → Models & connections**, click Add connection, and enter your credentials. Choose a text generation or assistant model as described in [in-app AI settings](#in-app-ai-settings). Desktop provides no built-in models and does not read model credentials from `.env`.
 
-Prose, settings, characters, memos, versions, and usage records stay on this Mac. When using an online model, AI requests are sent to your selected provider.
+Prose, settings, characters, memos, versions, chats, and usage records are stored on this Mac. When using an online model, AI requests are sent to your selected provider.
 
 For backup and troubleshooting, see the [desktop guide](docs/DESKTOP.en.md).
 
@@ -169,7 +179,7 @@ Windows PowerShell:
 .\.venv\Scripts\Activate.ps1
 ```
 
-Configure at least one usable model key in `backend/.env`, and make sure `DEFAULT_LLM_PROVIDER` points to it:
+To provide a default model for the web app, add the provider key to `backend/.env` and set `DEFAULT_LLM_PROVIDER` to that provider.
 
 ```env
 DEFAULT_LLM_PROVIDER=qwen
@@ -226,6 +236,10 @@ VITE_FRONTEND_PORT=5174 VITE_BACKEND_PORT=8001 ./start-dev.sh
 ## Configuration
 
 ### In-app AI settings
+
+You can write manually, ask “Show my books,” or select a book and ask “List chapters” without configuring a model. Studio uses the assistant model when configured and the text generation model otherwise.
+
+Set instructions for voice, point of view, or other preferences under **Writing preferences** in Studio. Model requests include these instructions, your prompt, recent messages, and relevant book material. Long chapters may be excerpted. Switching books keeps the conversation history. Start a new chat to discuss an unrelated story separately.
 
 1. **Models & connections**: click Add connection, enter the provider, API protocol, key, service URL, and default model, then assign its purpose. You can refresh the model list or test a model; testing consumes a small number of tokens.
 2. **Choose models separately**: text generation and the assistant have independent selections. The assistant requires the Anthropic-compatible protocol. Provider and preset-model changes save immediately; after typing a model ID, press `Enter` or click Save beside the model field.

@@ -51,9 +51,13 @@ def main() -> None:
                 providers = json.loads(request("/meta/llm-providers", headers=authorization))
                 assert providers["builtin"] == [] and providers["agent_builtin"] is None
                 assert json.loads(request("/novels", headers=authorization)) == []
-                assert b"InkMind" in request("/")
+                assert json.loads(request("/studio/threads", headers=authorization)) == []
+                assert json.loads(request("/studio/preferences", headers=authorization))["instructions"] == ""
+                index = request("/")
+                assert b"InkMind" in index
+                assert request("/chat") == index and request("/library") == index
                 assert (workdir / "test.db").is_file()
-                print("Bundled API passed: local session, empty library, custom-only models, static UI.")
+                print("Bundled API passed: local session, empty library, custom-only models, Studio and UI routes.")
             except Exception:
                 log.flush()
                 log.seek(0)

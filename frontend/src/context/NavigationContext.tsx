@@ -15,7 +15,7 @@ const RETURN_PAGE_KEY = "inkmind_navigation_return";
 type ReturnPage = { userId: number; path: string };
 
 function isWorkspacePage(pathname: string): boolean {
-  return pathname === "/" || /^\/novels\/\d+(?:\/|$)/.test(pathname);
+  return pathname === "/library" || pathname === "/chat" || /^\/novels\/\d+(?:\/|$)/.test(pathname);
 }
 
 function readReturnPage(userId: number): ReturnPage | null {
@@ -30,6 +30,7 @@ function readReturnPage(userId: number): ReturnPage | null {
 
 type NavigationState = {
   lastValidPage: string | null;
+  chatPage: string;
   currentPath: string;
   goBackSmart: () => void;
   registerLeaveGuard: (guard: () => Promise<boolean>) => () => void;
@@ -50,7 +51,10 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
   }, []);
   const beforeLeave = useCallback(async () => leaveGuard.current ? leaveGuard.current() : true, []);
   const [returnPage, setReturnPage] = useState<ReturnPage | null>(null);
+  const [lastChat, setLastChat] = useState<ReturnPage | null>(null);
   const lastValidPage = returnPage && returnPage.userId === userId ? returnPage.path : null;
+  const chatPage = lastChat && lastChat.userId === userId ? lastChat.path :
+    lastValidPage?.startsWith("/chat?") ? lastValidPage : "/chat";
   const [currentPath, setCurrentPath] = useState(location.pathname);
 
   useEffect(() => {
@@ -59,11 +63,17 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
 
     if (userId === undefined) {
       setReturnPage(null);
+      setLastChat(null);
       return;
     }
     if (isWorkspacePage(pathname)) {
       const next = { userId, path: `${pathname}${search}${hash}` };
       setReturnPage(next);
+      if (pathname === "/chat") setLastChat(next);
+      if (/^\/novels\/\d+\/write\/?$/.test(pathname)) {
+        const thread = new URLSearchParams(search).get("thread");
+        if (thread && /^\d+$/.test(thread)) setLastChat({userId, path: "/chat?thread=" + thread});
+      }
       try {
         sessionStorage.setItem(RETURN_PAGE_KEY, JSON.stringify(next));
       } catch {
@@ -85,12 +95,13 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
   const value = useMemo(
     () => ({
       lastValidPage,
+      chatPage,
       currentPath,
       goBackSmart,
       registerLeaveGuard,
       beforeLeave,
     }),
-    [lastValidPage, currentPath, goBackSmart, registerLeaveGuard, beforeLeave]
+    [lastValidPage, chatPage, currentPath, goBackSmart, registerLeaveGuard, beforeLeave]
   );
 
   return <NavigationContext.Provider value={value}>{children}</NavigationContext.Provider>;

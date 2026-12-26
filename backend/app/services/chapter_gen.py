@@ -127,13 +127,13 @@ def build_generation_prompt(
     word_count: int | None = None,
     language: Language = "zh",
     new_sort_order: int | None = None,
+    memory: NovelMemory | None = None,
+    context: str | None = None,
 ) -> tuple[str, str]:
     """构建章节生成的 system prompt 和 user prompt。
 
     内部使用 NovelMemory 统一管理上下文检索（章节召回 + 人物召回）。
     """
-    memory = NovelMemory(db, novel, before_chapter=target_chapter, before_sort_order=new_sort_order)
-
     word_count = normalize_word_count(word_count)
     word_count_req = get_prompt("gen_word_count_req", language, count=word_count)
 
@@ -146,7 +146,9 @@ def build_generation_prompt(
         if target_chapter and (target_chapter.title or "").strip():
             title_line = get_prompt("gen_title_line_existing", language, title=target_chapter.title.strip())
 
-    context = memory.build_context(chapter_summary)
+    if context is None:
+        memory = memory or NovelMemory(db, novel, before_chapter=target_chapter, before_sort_order=new_sort_order)
+        context = memory.build_context(chapter_summary, language=language)
 
     summary_display = _clip(chapter_summary, _TASK_SUMMARY_MAX) or get_prompt("common_none", language)
     user = (
@@ -169,6 +171,7 @@ def run_react_chapter_generation(
     fixed_title: str | None = None,
     max_iterations: int = 8,
     new_sort_order: int | None = None,
+    memory: NovelMemory | None = None,
     word_count: int | None = None,
     language: Language = "zh",
     save_to_db: bool = True,
@@ -188,12 +191,12 @@ def run_react_chapter_generation(
     from app.models import Chapter as ChapterModel
     from sqlalchemy import func, select
 
+    memory = memory or NovelMemory(db, novel, before_chapter=target_chapter, before_sort_order=new_sort_order)
     tools = [
-        GetPreviousChaptersTool(db, novel, before_chapter=target_chapter, before_sort_order=new_sort_order),
+        GetPreviousChaptersTool(db, novel, memory=memory),
         GetCharacterProfilesTool(db, novel),
         GetNovelContextTool(db, novel),
-        GenerateChapterTool(db, novel, llm, word_count=word_count, language=language,
-                            before_chapter=target_chapter, before_sort_order=new_sort_order),
+        GenerateChapterTool(db, novel, llm, word_count=word_count, language=language, memory=memory),
         AskUserTool(),
     ]
 
@@ -336,6 +339,7 @@ def run_flexible_chapter_generation(
     max_iterations: int = 12,
     timeout_seconds: float = 180.0,
     new_sort_order: int | None = None,
+    memory: NovelMemory | None = None,
     word_count: int | None = None,
     language: Language = "zh",
     save_to_db: bool = True,
@@ -361,12 +365,12 @@ def run_flexible_chapter_generation(
     from app.models import Chapter as ChapterModel
     from sqlalchemy import func, select
 
+    memory = memory or NovelMemory(db, novel, before_chapter=target_chapter, before_sort_order=new_sort_order)
     tools = [
-        GetPreviousChaptersTool(db, novel, before_chapter=target_chapter, before_sort_order=new_sort_order),
+        GetPreviousChaptersTool(db, novel, memory=memory),
         GetCharacterProfilesTool(db, novel),
         GetNovelContextTool(db, novel),
-        GenerateChapterTool(db, novel, llm, word_count=word_count, language=language,
-                            before_chapter=target_chapter, before_sort_order=new_sort_order),
+        GenerateChapterTool(db, novel, llm, word_count=word_count, language=language, memory=memory),
         AskUserTool(),
         FinishTool(),
     ]
@@ -499,9 +503,28 @@ def _generate_chapter_title(
         content=body_text,
         sort_order=target_chapter.sort_order if target_chapter else 0,
     )
-    system, user = messages_suggest_chapter_title(novel, candidate, existing_titles=existing_titles, language=language)
+    # Check uniqueness locally. Never add unselected or future chapter
+    # titles to a fallback model call.
+    system, user = messages_suggest_chapter_title(novel, candidate, language=language)
     raw = "".join(filter_think_chunks(llm.stream_complete(system, user))).strip()
     return ensure_unique_chapter_title(finalize_suggested_title(raw), existing_titles, language=language)
+
+
+def build_batch_prompt(
+    context: str, total_summary: str, chapter_count: int, after_chapter: Chapter | None,
+    *, language: str,
+) -> tuple[str, str]:
+    system = get_prompt("batch_plan_system", language)
+    after_title = after_chapter.title.strip() if after_chapter and (after_chapter.title or "").strip() else get_prompt("batch_plan_current_chapter", language)
+
+    total_summary_display = _clip(total_summary, _TASK_SUMMARY_MAX) or get_prompt("common_none", language)
+    user = (
+        context + "\n\n" +
+        get_prompt("batch_plan_user_position", language, after_title=after_title, chapter_count=chapter_count) +
+        get_prompt("batch_plan_user_summary", language, total_summary=total_summary_display) +
+        get_prompt("batch_plan_user_closing", language)
+    )
+    return system, user
 
 
 def plan_batch_chapters(
@@ -513,26 +536,20 @@ def plan_batch_chapters(
     chapter_count: int,
     after_chapter: Chapter | None = None,
     language: Language = "zh",
+    context: str | None = None,
+    memory: NovelMemory | None = None,
 ) -> list[dict[str, str]]:
-    memory = NovelMemory(db, novel, through_chapter=after_chapter)
-    context = memory.build_context(total_summary)
+    if context is None:
+        memory = memory or NovelMemory(db, novel, through_chapter=after_chapter)
+        context = memory.build_context(total_summary, language=language)
     existing_titles = list_existing_chapter_titles(
         db,
         novel.id,
         exclude_chapter_id=after_chapter.id if after_chapter else None,
     )
 
-    system = get_prompt("batch_plan_system", language)
-    existing_block = "\n".join(f"- {t}" for t in existing_titles[:80]) or get_prompt("batch_plan_no_existing", language)
-    after_title = after_chapter.title.strip() if after_chapter and (after_chapter.title or "").strip() else get_prompt("batch_plan_current_chapter", language)
-    
-    total_summary_display = _clip(total_summary, _TASK_SUMMARY_MAX) or get_prompt("common_none", language)
-    user = (
-        context + "\n\n" +
-        get_prompt("batch_plan_user_existing", language, existing_titles=existing_block) +
-        get_prompt("batch_plan_user_position", language, after_title=after_title, chapter_count=chapter_count) +
-        get_prompt("batch_plan_user_summary", language, total_summary=total_summary_display) +
-        get_prompt("batch_plan_user_closing", language)
+    system, user = build_batch_prompt(
+        context, total_summary, chapter_count, after_chapter, language=language,
     )
 
     raw = "".join(filter_think_chunks(llm.stream_complete(system, user))).strip()
@@ -596,9 +613,11 @@ def run_direct_chapter_generation(
     *,
     fixed_title: str | None = None,
     new_sort_order: int | None = None,
+    memory: NovelMemory | None = None,
     word_count: int | None = None,
     save_to_db: bool = True,
     language: Language = "zh",
+    context: str | None = None,
 ):
     """直接调用 LLM 生成章节，不经过 Agent 循环（流式版本）。
 
@@ -617,7 +636,7 @@ def run_direct_chapter_generation(
     system, user = build_generation_prompt(
         db, novel, chapter_summary, target_chapter,
         fixed_title=fixed_title, word_count=word_count, language=language,
-        new_sort_order=new_sort_order,
+        new_sort_order=new_sort_order, context=context, memory=memory,
     )
 
     max_tokens = calc_max_tokens_from_word_count(word_count, language=language)

@@ -1,6 +1,7 @@
 import { Navigate, Route, Routes, useLocation, useParams } from "react-router-dom";
 import { useAuth } from "@/context/AuthContext";
 import { useI18n } from "@/i18n";
+import Studio from "@/pages/Studio";
 import Dashboard from "@/pages/Dashboard";
 import Login from "@/pages/Login";
 import NovelLayout from "@/pages/NovelLayout";
@@ -72,15 +73,6 @@ function NovelPageWrapper({ children }: { children: React.ReactNode }) {
   );
 }
 
-function PageWrapper({ children, showAssistant = true }: { children: React.ReactNode; showAssistant?: boolean }) {
-  return (
-    <>
-      {children}
-      {showAssistant && <AiAssistantFloating />}
-    </>
-  );
-}
-
 export default function App() {
   return (
     <>
@@ -89,12 +81,13 @@ export default function App() {
         <Route path="/login" element={<Login />} />
         <Route path="/register" element={<Register />} />
         <Route
-          path="/"
+          path="/" element={<Navigate replace to="/chat" />} />
+        <Route path="/chat" element={<ProtectedRoute><Studio /></ProtectedRoute>} />
+        <Route
+          path="/library"
           element={
             <ProtectedRoute>
-              <PageWrapper>
-                <Dashboard />
-              </PageWrapper>
+              <Dashboard />
             </ProtectedRoute>
           }
         />
@@ -102,9 +95,7 @@ export default function App() {
           path="/usage"
           element={
             <ProtectedRoute>
-              <PageWrapper>
-                <UsageDashboard />
-              </PageWrapper>
+              <UsageDashboard />
             </ProtectedRoute>
           }
         />
@@ -112,9 +103,7 @@ export default function App() {
           path="/settings"
           element={
             <ProtectedRoute>
-              <PageWrapper showAssistant={false}>
-                <AiSettings />
-              </PageWrapper>
+              <AiSettings />
             </ProtectedRoute>
           }
         />
@@ -122,9 +111,7 @@ export default function App() {
           path="/tasks"
           element={
             <ProtectedRoute>
-              <PageWrapper>
-                <BackgroundTasks />
-              </PageWrapper>
+              <BackgroundTasks />
             </ProtectedRoute>
           }
         />

@@ -5,7 +5,8 @@ import { apiErrorMessage, chapterPins, previousMention, saveChapterPin, type Pas
 import { useI18n } from "@/i18n";
 import type { ChapterEntry, Character, Memo, Novel } from "@/types";
 
-type Props = { novel: Novel; userId: number; chapter: number | null; entries: ChapterEntry[]; onMention: (hit: PassageHit) => Promise<void>; open: boolean; onClose: () => void };
+export type ReferenceTab = "settings" | "people" | "memos" | "memory";
+type Props = { memory: ReactNode; tab: ReferenceTab; setTab: (tab: ReferenceTab) => void; novel: Novel; userId: number; chapter: number | null; entries: ChapterEntry[]; onMention: (hit: PassageHit) => Promise<void>; open: boolean; onClose: () => void };
 
 function Profile({ text }: { text: string }) {
   // Only present explicitly labelled profiles as fields. Free prose remains intact.
@@ -16,9 +17,8 @@ function Profile({ text }: { text: string }) {
   </dl>;
 }
 
-export default function ReferencePanel({ novel, userId, open, onClose, chapter, entries, onMention }: Props) {
+export default function ReferencePanel({ memory, tab, setTab, novel, userId, open, onClose, chapter, entries, onMention }: Props) {
   const { t } = useI18n();
-  const [tab, setTab] = useState<"settings" | "people" | "memos">("people");
   const [query, setQuery] = useState("");
   const [expanded, setExpanded] = useState<{ people?: number; memos?: number }>({});
   const [people, setPeople] = useState<Character[]>([]);
@@ -36,9 +36,9 @@ export default function ReferencePanel({ novel, userId, open, onClose, chapter, 
   useEffect(() => {
     let live = true;
     setMention(null); setPins([]);
-    if (open && chapter) chapterPins(novel.id,chapter).then(rows => { if (live) setPins(rows); }).catch(e => { if (live) setError(apiErrorMessage(e)); });
+    if (open && tab !== "memory" && chapter) chapterPins(novel.id,chapter).then(rows => { if (live) setPins(rows); }).catch(e => { if (live) setError(apiErrorMessage(e)); });
     return () => { live = false; };
-  }, [chapter, novel.id, open, reload]);
+  }, [chapter, novel.id, open, reload, tab === "memory"]);
   const isPinned = (kind: ReferencePin["kind"], id: number) => pins.some(p => p.kind === kind && p.source_id === id);
   async function togglePin(kind: ReferencePin["kind"], source_id: number) {
     if (!chapter || pinBusy) return;
@@ -64,7 +64,7 @@ export default function ReferencePanel({ novel, userId, open, onClose, chapter, 
     try { if (draft.title || draft.body) localStorage.setItem(draftKey, JSON.stringify(draft)); else localStorage.removeItem(draftKey); } catch { /* writing remains available */ }
   }, [draft, draftKey]);
   useEffect(() => {
-    if (!open) return;
+    if (!open || tab === "memory") return;
     let cancelled = false;
     setLoading(true); setError("");
     Promise.all([fetchCharacters(novel.id), fetchMemos(novel.id)])
@@ -72,7 +72,7 @@ export default function ReferencePanel({ novel, userId, open, onClose, chapter, 
       .catch((e) => { if (!cancelled) setError(apiErrorMessage(e)); })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
-  }, [open, novel.id, reload]);
+  }, [open, novel.id, reload, tab === "memory"]);
   useEffect(() => {
     if (!open) return;
     const opener = document.activeElement as HTMLElement | null;
@@ -110,11 +110,13 @@ export default function ReferencePanel({ novel, userId, open, onClose, chapter, 
     </section>;
   }
   return (
-    <aside ref={panelRef} className="write-reference-panel" hidden={!open} aria-label={t("reference_title")} onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); onClose(); } }}>
+    <aside ref={panelRef} className="write-reference-panel" hidden={!open} aria-label={t("reference_title")} onKeyDown={(e) => { if (e.key === "Escape" && !e.defaultPrevented && panelRef.current?.contains(e.target as Node)) { e.stopPropagation(); onClose(); } }}>
       <div className="write-ai-drawer-head"><strong><BookOutlined aria-hidden />{t("reference_title")}</strong><button className="btn btn-ghost write-ai-close" aria-label={t("write_close")} onClick={onClose}><CloseOutlined aria-hidden /></button></div>
       <div className="reference-tabs" role="group" aria-label={t("reference_category")}>
-        {(["settings", "people", "memos"] as const).map((key) => <button key={key} aria-pressed={tab === key} onClick={() => { setTab(key); setQuery(""); }}>{t(`novel_tab_${key}`)}</button>)}
+        {(["settings", "people", "memos", "memory"] as const).map((key) => <button key={key} aria-pressed={tab === key} onClick={() => { setTab(key); setQuery(""); }}>{t(`novel_tab_${key}`)}</button>)}
       </div>
+      {memory}
+      {tab !== "memory" && <>
       <div className="reference-body">
         {pins.length > 0 && <section className="pinned-references"><h4>{t("ref_pinned")}</h4>{pins.map(p => {
           const person = p.kind === "person" ? people.find(c => c.id === p.source_id) : null;
@@ -164,6 +166,7 @@ export default function ReferencePanel({ novel, userId, open, onClose, chapter, 
         {selected && pinAction(tab === "people" ? "person" : "memo", selected.id)}
         <Link to={`/novels/${novel.id}/${tab}`}>{t("reference_manage")}</Link>
       </div>
+      </>}
     </aside>
   );
 }

@@ -43,6 +43,8 @@ export type ChapterPreviewResult = {
 
 export type AiStreamOptions = {
   onToken?: (chunk: string) => void;
+  onFrame?: (frame: Record<string, unknown>) => void;
+  accept?: string;
   onProgress?: (progress: ProgressEvent) => void;
   onActivity?: () => void;
   signal?: AbortSignal;
@@ -121,6 +123,7 @@ export async function postNdjsonAi(
     method: "POST",
     headers: {
       "Content-Type": "application/json",
+      ...(options?.accept && { Accept: options.accept }),
       "Accept-Language": getCurrentLanguage(),
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
     },
@@ -147,6 +150,7 @@ export async function postNdjsonAi(
   const onToken = options?.onToken;
   const onProgress = options?.onProgress;
   const applyObj = (obj: Record<string, unknown>) => {
+    options?.onFrame?.(obj);
     if (obj.activity === true) options?.onActivity?.();
     if (typeof obj.t === "string") onToken?.(obj.t);
     if ("progress" in obj && obj.progress != null && typeof obj.progress === "object") {
@@ -372,6 +376,7 @@ export async function generateChapter(
   summary: string,
   options?: AiStreamOptions & {
     chapterId?: number | null;
+    contextKeys?: string[];
     title?: string | null;
     lockTitle?: boolean;
     wordCount?: number;
@@ -385,6 +390,7 @@ export async function generateChapter(
       preview: true,
       summary,
       chapter_id: options?.chapterId ?? null,
+      context_keys: options?.contextKeys,
       title: options?.title?.trim() ? options.title.trim() : null,
       lock_title: options?.lockTitle ?? false,
       word_count: options?.wordCount,
@@ -424,6 +430,7 @@ export async function generateChapterBatch(
     total_summary: string;
     word_count?: number;
     after_chapter_id?: number | null;
+    context_keys?: string[];
   },
   options?: AiStreamOptions
 ) {
@@ -437,9 +444,9 @@ export async function generateChapterBatch(
 }
 
 export async function previewChapterRevision(novelId: number, chapterId: number, instruction: string,
-  llmProvider: string | null, mode: "rewrite" | "append", options: AiStreamOptions) {
+  llmProvider: string | null, mode: "rewrite" | "append", options: AiStreamOptions, contextKeys?: string[]) {
   const result = await postNdjsonAi(`/novels/${novelId}/chapters/${chapterId}/revise`,
-    { instruction, llm_provider: llmProvider, mode, preview: true }, options);
+    { instruction, llm_provider: llmProvider, mode, preview: true, context_keys: contextKeys }, options);
   if (!result.preview) throw new Error("未收到修改预览");
   return result.preview;
 }
@@ -496,7 +503,7 @@ export async function novelAiChat(
 
 export async function novelAiChapterSummaryInspire(
   novelId: number,
-  payload: { chapter_id: number | null; chapter_count?: number },
+  payload: { chapter_id: number | null; chapter_count?: number; batch?: boolean; context_keys?: string[] },
   onToken?: (chunk: string) => void,
   options?: AiStreamOptions
 ) {
@@ -537,6 +544,7 @@ export async function chapterSelectionAi(
   payload: {
     mode: "rewrite" | "expand" | "polish" | "append";
     selected_text: string;
+    context_keys?: string[];
     chapter_content: string;
     llm_provider?: string | null;
   },
@@ -768,6 +776,7 @@ export async function fetchTaskProgress(taskId: number): Promise<TaskProgress> {
 
 export async function createSingleBackgroundTask(payload: CreateSingleTaskRequest): Promise<BackgroundTask> {
   const { data } = await api.post<BackgroundTask>("/background-tasks/single", {
+    context_keys: payload.context_keys,
     novel_id: payload.novel_id,
     chapter_id: payload.chapter_id ?? null,
     title: payload.title?.trim() || null,
@@ -782,6 +791,7 @@ export async function createSingleBackgroundTask(payload: CreateSingleTaskReques
 
 export async function createBatchBackgroundTask(payload: CreateBatchTaskRequest): Promise<BackgroundTask> {
   const { data } = await api.post<BackgroundTask>("/background-tasks/batch", {
+    context_keys: payload.context_keys,
     novel_id: payload.novel_id,
     after_chapter_id: payload.after_chapter_id ?? null,
     total_summary: payload.total_summary,
@@ -1198,6 +1208,7 @@ export function generateChapterSse(
   handlers: SseEventHandler,
   options?: {
     chapterId?: number | null;
+    contextKeys?: string[];
     title?: string | null;
     lockTitle?: boolean;
     wordCount?: number;
@@ -1222,6 +1233,7 @@ export function generateChapterSse(
       {
         summary,
         chapter_id: options?.chapterId ?? null,
+        context_keys: options?.contextKeys,
         title: options?.title?.trim() ? options.title.trim() : null,
         lock_title: options?.lockTitle ?? false,
         word_count: options?.wordCount,

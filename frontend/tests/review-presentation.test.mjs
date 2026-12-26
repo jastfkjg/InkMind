@@ -2,7 +2,33 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { build } from 'esbuild';
 const result = await build({ entryPoints: ['src/utils/reviewPresentation.ts'], bundle: true, write: false, format: 'esm', platform: 'node' });
-const { reviewLabel, reviewRuns, needsSeparateComparison } = await import('data:text/javascript;base64,' + Buffer.from(result.outputFiles[0].text).toString('base64'));
+const { reviewLabel, reviewRuns, needsSeparateComparison, revisionExcerpt } = await import('data:text/javascript;base64,' + Buffer.from(result.outputFiles[0].text).toString('base64'));
+
+test('conversation cards show a late edit with compact context and intact emoji', () => {
+  const beginning = '章首' + '雪'.repeat(16000) + '🌊'.repeat(24);
+  const excerpt = revisionExcerpt(beginning + '🌧窗前', beginning + '🌨窗前');
+  assert.deepEqual(excerpt, [
+    { kind: 'same', text: '…' + '🌊'.repeat(22) }, { kind: 'remove', text: '🌧' },
+    { kind: 'add', text: '🌨' }, { kind: 'same', text: '窗前' },
+  ]);
+  assert.deepEqual(revisionExcerpt(beginning, beginning), []);
+});
+
+test('insertions and deletions near a chapter end remain visible on the card', () => {
+  const context = '第一段。\n'.repeat(500);
+  assert.ok(revisionExcerpt(context, context + '盐。').some(r => r.kind === 'add' && r.text === '盐。'));
+  for (const tail of ['秋'.repeat(500), '秋'.repeat(20000)]) {
+    const excerpt = revisionExcerpt(context + '雪'.repeat(48) + tail, context + tail);
+    assert.ok(excerpt.some(r => r.kind === 'remove' && r.text === '雪'.repeat(48)));
+    assert.ok(excerpt.map(r => r.text).join('').length < 120);
+  }
+});
+
+test('repeated surrounding lines must not be struck through for an insertion', () => {
+  const original = ('山脚下传来清脆的铃声。\n'.repeat(40) + '是盐。\n').repeat(5);
+  const excerpt = revisionExcerpt(original, original.replaceAll('是盐。', '是盐。指尖沾着细碎的白色晶粒。'));
+  assert.deepEqual(excerpt.filter(r => r.kind !== 'same'), [{ kind: 'add', text: '指尖沾着细碎的白色晶粒。' }]);
+});
 
 test('inline comparisons can reconstruct either draft including repeated text and line breaks', () => {
   for (const [before, after] of [

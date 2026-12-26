@@ -4,16 +4,18 @@ from __future__ import annotations
 
 import re
 
-from sqlalchemy import and_, or_
+from sqlalchemy import and_, func, or_
 from sqlalchemy.orm import Query, Session
 
-from app.models import Character, Chapter, Novel
+from app.models import Character, Chapter, ChapterReference, Novel, NovelMemo
+from app.services.context_materials import ContextMaterials
+from app.services.story_memory import context_memories
 from app.generation_limits import PREVIOUS_CHAPTER_ENDING_CHARS
 
 _BG_MAX = 2200
 _WRITING_STYLE_MAX = 700
 _SUMMARY_LINE_MAX = 320
-_TASK_SUMMARY_MAX = 2800
+_MEMORY_DEFAULT_CHARS = 6000
 _PREV_CHAPTER_COUNT = 3
 
 
@@ -95,12 +97,15 @@ class NovelMemory:
         if limit <= 0:
             return []
         return (self._preceding_chapters_query()
-                .filter(Chapter.summary.isnot(None), Chapter.summary != "")
+                .filter(func.trim(Chapter.summary, " \t\r\n") != "")
                 .limit(limit).all())
+
+    def _previous_chapter(self) -> Chapter | None:
+        return self._preceding_chapters_query().first()
 
     def get_previous_chapter_ending(self) -> dict[str, str | int] | None:
         """Use the immediate preceding chapter even if its summary is missing."""
-        chapter = self._preceding_chapters_query().first()
+        chapter = self._previous_chapter()
         if chapter is None:
             return None
         return {
@@ -114,16 +119,16 @@ class NovelMemory:
 
         优先直接匹配人物姓名，再以设定关键词补充召回。
         """
+        return self._match_characters(self._characters(), chapter_summary)
+
+    def _characters(self) -> list[Character]:
+        return self._db.query(Character).filter_by(novel_id=self._novel.id).order_by(Character.id).all()
+
+    @staticmethod
+    def _match_characters(all_chars: list[Character], chapter_summary: str) -> list[Character]:
         keywords = _extract_keywords(chapter_summary)
         if not chapter_summary.strip():
             return []
-
-        all_chars = (
-            self._db.query(Character)
-            .filter(Character.novel_id == self._novel.id)
-            .order_by(Character.id)
-            .all()
-        )
 
         matched: list[tuple[bool, int, Character]] = []
         for char in all_chars:
@@ -163,54 +168,60 @@ class NovelMemory:
 【章节数】{chapter_count}
 【人物数】{char_count}"""
 
-    def build_context(self, chapter_summary: str) -> str:
-        """构建完整的生成上下文字符串。
+    def materials(self, chapter_summary: str, *, language: str = "zh") -> ContextMaterials:
+        """收集可供选择的资料。界面、默认生成、自定义生成共用时间边界和截断规则。"""
+        db, novel = self._db, self._novel
+        anchor = self._before_chapter or self._through_chapter
+        materials = ContextMaterials(novel, anchor, language)
+        materials.add("style", novel, "", _clip(novel.writing_style, _WRITING_STYLE_MAX))
+        materials.add("background", novel, "", _clip(novel.background, _BG_MAX))
 
-        包含：作品基础设定 + 前 N 章情节概要 + 本章涉及的人物设定。
-        """
-        prev_chapters = self.get_relevant_chapters(_PREV_CHAPTER_COUNT)
-        prev_block_lines = []
-        for ch in reversed(prev_chapters):
-            line = f"【{ch.title or '无标题'}】概要：{_clip(ch.summary, _SUMMARY_LINE_MAX)}"
-            prev_block_lines.append(line)
-        prev_block = "\n\n".join(prev_block_lines) if prev_block_lines else "（尚无其他章节概要）"
-
-        previous_ending = self.get_previous_chapter_ending()
-        ending_block = (
-            f"《{previous_ending['title']}》\n{previous_ending['content']}"
-            if previous_ending and previous_ending["content"] else "（无可用上章结尾）"
-        )
-
-        relevant_chars = self.get_relevant_characters(chapter_summary)
-        char_block_lines = []
-        for char in relevant_chars:
-            profile_text = _clip(char.profile, 400) or "（未填写）"
-            notes_text = _clip(char.notes, 200)
-            char_block_lines.append(
-                f"【{char.name}】\n设定：{profile_text}"
-                + (f"\n备注：{notes_text}" if notes_text else "")
+        summaries = self.get_relevant_chapters(limit=5)
+        for index, chapter in reversed(list(enumerate(summaries))):
+            materials.add(
+                "summary", chapter, chapter.title, _clip(chapter.summary, _SUMMARY_LINE_MAX),
+                selected=index < _PREV_CHAPTER_COUNT,
             )
-        char_block = "\n\n".join(char_block_lines) if char_block_lines else "（无相关人物记录）"
+        previous = self._previous_chapter()
+        if previous:
+            materials.add(
+                "ending", previous, previous.title,
+                (previous.content or "").strip()[-PREVIOUS_CHAPTER_ENDING_CHARS:],
+            )
 
-        bg = _clip(self._novel.background, _BG_MAX) or "（未填写）"
-        ws = _clip(self._novel.writing_style, _WRITING_STYLE_MAX) or "未指定"
-        genre = self._novel.genre or "未指定"
+        pins = set()
+        if anchor:
+            pins = {(ref.kind, ref.source_id) for ref in db.query(ChapterReference).filter_by(chapter_id=anchor.id)}
+        characters = self._characters()
+        matched = {char.id for char in self._match_characters(characters, chapter_summary)}
+        for char in characters:
+            details = "\n".join(filter(None, [_clip(char.profile, 400), _clip(char.notes, 200)]))
+            materials.add(
+                "character", char, char.name, details or char.name,
+                selected=char.id in matched, pinned=("person", char.id) in pins,
+            )
+        for memo in db.query(NovelMemo).filter_by(novel_id=novel.id).order_by(NovelMemo.id):
+            materials.add(
+                "memo", memo, memo.title, _clip(memo.body, 1200) or memo.title,
+                selected=False, pinned=("memo", memo.id) in pins,
+            )
 
-        return f"""【作品标题】{self._novel.title}
-【类型】{genre}
-【文风说明】{ws}
+        # Newest confirmed facts first. Keep opt-in access to older facts without
+        # letting a long novel crowd the writing task out of the default prompt.
+        remaining = _MEMORY_DEFAULT_CHARS
+        for memory in context_memories(
+            db, novel, before_chapter=self._before_chapter,
+            through_chapter=self._through_chapter, before_sort_order=self._before_sort_order,
+        ):
+            size = len(memory.title) + len(memory.content)
+            selected = size <= remaining
+            if selected:
+                remaining -= size
+            materials.add(
+                "memory", memory, memory.title, memory.content, layer=memory.layer, selected=selected,
+            )
+        return materials
 
-【背景/世界观】
-{bg}
-
-【前文情节概要】
-{prev_block}
-
-【上章结尾原文（仅供衔接，不要重复）】
-{ending_block}
-
-【本章涉及人物】
-{char_block}
-
-【本章概要】
-{_clip(chapter_summary, _TASK_SUMMARY_MAX) or '（无）'}"""
+    def build_context(self, chapter_summary: str, *, language: str = "zh") -> str:
+        """本章概要由各任务模板发送，此处仅渲染作品元数据和默认勾选资料。"""
+        return self.materials(chapter_summary, language=language).render()

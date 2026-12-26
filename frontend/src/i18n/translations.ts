@@ -1,3 +1,6 @@
+import { studio } from "./studio";
+import { storyTools } from "./storyTools";
+import { inlineCompletion } from "./inlineCompletion";
 import { writingDesk } from "./writingDesk";
 import { libraryExperience } from "./libraryExperience";
 import { recordTranslations } from "./records";
@@ -19,6 +22,9 @@ export const translations: Record<Language, Record<string, string>> = {
     ...recordTranslations.zh,
     ...libraryExperience.zh,
     ...writingDesk.zh,
+    ...studio.zh,
+    ...storyTools.zh,
+    ...inlineCompletion.zh,
     ...manuscript.zh,
     billing_reserved: "处理中或待核账请求暂占 {count} 额度；未取得可信用量时请联系管理员。",
     billing_title: "AI 额度包",
@@ -1465,6 +1471,9 @@ export const translations: Record<Language, Record<string, string>> = {
     ...recordTranslations.en,
     ...libraryExperience.en,
     ...writingDesk.en,
+    ...studio.en,
+    ...storyTools.en,
+    ...inlineCompletion.en,
     ...manuscript.en,
     billing_reserved: "{count} credits are reserved for running or unreconciled requests. Contact support when usage is unconfirmed.",
     billing_title: "AI credit packages",

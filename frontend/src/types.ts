@@ -229,6 +229,7 @@ export type TaskProgress = {
 };
 
 export type CreateSingleTaskRequest = {
+  context_keys?: string[];
   preview_only?: boolean;
   novel_id: number;
   chapter_id?: number | null;
@@ -240,6 +241,7 @@ export type CreateSingleTaskRequest = {
 };
 
 export type CreateBatchTaskRequest = {
+  context_keys?: string[];
   novel_id: number;
   after_chapter_id?: number | null;
   total_summary: string;

@@ -2,6 +2,8 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
+from app.schemas.generation_context import ContextKeys
+
 
 class NovelNamingIn(BaseModel):
     category: Literal["character", "item", "skill", "other"] = Field(
@@ -29,6 +31,8 @@ class NovelAiChatOut(BaseModel):
 
 
 class NovelChapterSummaryInspireIn(BaseModel):
+    context_keys: ContextKeys | None = None
+    batch: bool = False
     chapter_id: int | None = Field(default=None, description="当前章节 id；不提供则按「承接全书最后一章」理解")
     chapter_count: int = Field(
         default=1,

@@ -1,0 +1,96 @@
+.inline-preferences {
+  border-top: 1px solid var(--border);
+  margin-top: 12px;
+  padding-top: 4px;
+}
+
+.paper-ui .write-layout .inline-suggestion {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  overflow: hidden;
+  box-sizing: border-box;
+  pointer-events: none;
+  user-select: none;
+  background: var(--write-canvas);
+  color: var(--ink-soft);
+}
+
+.inline-suggestion-text {
+  color: var(--muted);
+  text-decoration: underline dotted var(--accent);
+  text-underline-offset: .3em;
+  text-decoration-thickness: 1px;
+}
+
+.inline-suggestion-text::before {
+  content: "";
+  position: absolute;
+  height: 1.35em;
+  width: 1px;
+  margin-top: .2em;
+  background: var(--ink);
+}
+
+.inline-action {
+  display: flex;
+  gap: 2px;
+  align-items: center;
+  flex: none;
+}
+
+.paper-ui .inline-action button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  color: var(--muted);
+  font: 12px/1.4 var(--font-ui);
+  border: 0;
+  border-radius: 6px;
+  min-width: 30px;
+  min-height: 32px;
+  padding: 0 7px;
+  background: none;
+  cursor: pointer;
+}
+
+.paper-ui .inline-action .inline-accept {
+  color: var(--paper-accent-text);
+  background: var(--desk-active);
+}
+
+.paper-ui .inline-action button:hover {
+  color: var(--ink);
+  background: var(--bg-hover);
+}
+
+.inline-action kbd {
+  font: inherit;
+  font-size: 11px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  padding-inline: 4px;
+  border-radius: 6px;
+}
+
+@media (max-width: 899px) {
+  .paper-ui .inline-action button { min-height: 44px; min-width: 44px; }
+  .inline-action kbd { display: none; }
+}
+
+@media (max-width: 600px) {
+  .paper-ui .write-layout .write-editor-footer:has(.inline-action) .write-save-time,
+  .paper-ui .write-layout .write-editor-footer:has(.inline-action:not([data-stage="idle"])) :is(.write-history-btn, .write-meta-word-stat) {
+    display: none;
+  }
+  .inline-action { margin-left: auto; }
+  .inline-action [role="status"] { max-width: 48vw; text-align: start; }
+}
+
+@media (max-width: 390px) {
+  .paper-ui .write-layout .write-editor-footer:has(.inline-action) .write-history-btn::before,
+  .paper-ui .write-layout .write-editor-footer:has(.inline-action) .write-history-btn .anticon {
+    display: none;
+  }
+}

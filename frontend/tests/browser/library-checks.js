@@ -2,7 +2,7 @@ async (page) => {
   if (!page.url().startsWith('http://127.0.0.1:5198/')) throw new Error('Use the isolated UI fixture only');
   const check = (value, message) => { if (!value) throw new Error(message); };
   const control = async (data) => page.request.post('http://127.0.0.1:18991/__test/control', { data });
-  await page.goto('http://127.0.0.1:5198/');
+  await page.goto('http://127.0.0.1:5198/library');
   await page.getByRole('searchbox', { name: '搜索作品名称或类型' }).fill('山海');
   await page.locator('.library-item').first().waitFor();
   check(await page.locator('.library-item').count() === 1, 'Library search must filter works');

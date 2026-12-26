@@ -13,7 +13,9 @@ from app.database import Base, engine
 from app.deployment import MaintenanceMiddleware
 from app.observability.otel_setup import setup_otel
 from app.llm.agent_billing_proxy import router as agent_billing_router
+from app.routers.inline_completion import router as inline_completion_router
 from app.routers import admin, agent, auth, background_tasks, billing, chapters, characters, custom_llms, memos, meta, novels, usage, workflow
+from app.routers import story_memory, studio
 
 
 def _migrate_sqlite() -> None:
@@ -28,6 +30,15 @@ def _migrate_sqlite() -> None:
         with engine.begin() as conn:
             # Inspect on this transaction so SQLite metadata reads cannot roll back data migrations.
             insp = inspect(conn)
+            # create_all handles new tables at startup. Also support migration
+            # tools that call this function directly against an older library.
+            for name in ("studio_preferences", "studio_threads", "studio_messages", "studio_actions"):
+                if name not in table_names:
+                    Base.metadata.tables[name].create(conn, checkfirst=True)
+            if "novels" in table_names:
+                for name in ("story_memories", "memory_extractions"):
+                    if name not in table_names:
+                        Base.metadata.tables[name].create(conn, checkfirst=True)
             if "user_custom_llms" not in table_names:
                 conn.execute(text("""
                     CREATE TABLE user_custom_llms (
@@ -187,8 +198,11 @@ app.add_middleware(
 app.include_router(auth.router)
 app.include_router(novels.router)
 app.include_router(chapters.router)
+app.include_router(inline_completion_router)
 app.include_router(characters.router)
 app.include_router(memos.router)
+app.include_router(story_memory.router)
+app.include_router(studio.router)
 app.include_router(meta.router)
 app.include_router(usage.router)
 app.include_router(billing.router)

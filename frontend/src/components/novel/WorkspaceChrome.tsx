@@ -35,7 +35,7 @@ export function WorkspaceSidebar({ novel, children, onClose, count, hidden, id }
   const { t } = useI18n();
   return <div id={id} className="workspace-sidebar" hidden={hidden}>
     <div className="workspace-sidebar-top">
-      <Link to="/" aria-label={t("workspace_library")}><ArrowLeftOutlined />{t("ui_library")}</Link>
+      <Link to="/library" aria-label={t("workspace_library")}><ArrowLeftOutlined />{t("ui_library")}</Link>
       <button onClick={onClose} aria-label={t("write_close_sidebar")} title={t("write_close_sidebar")}><MenuFoldOutlined /></button>
     </div>
     {novel && <div className="workspace-book-info">

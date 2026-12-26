@@ -204,7 +204,6 @@ export default function UsageDashboard() {
     >
       <AppHeader
         back={lastValidPage?.startsWith("/novels/") ? { label: t(backDestinationKey(lastValidPage)), onClick: goBackSmart } : undefined}
-        showAssistant
         showNavigation
         disabledMenuItem="usage"
       />
@@ -269,7 +268,7 @@ export default function UsageDashboard() {
                 <BarChartOutlined aria-hidden="true" />
                 <h3>{t("usage_empty_title")}</h3>
                 <p>{t("usage_empty_hint")}</p>
-                <Link to="/"><ArrowLeftOutlined aria-hidden="true" />{t("workspace_library")}</Link>
+                <Link to="/library"><ArrowLeftOutlined aria-hidden="true" />{t("workspace_library")}</Link>
               </div>
             ) : (
               <Table

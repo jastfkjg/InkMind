@@ -3,6 +3,7 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 from app.generation_limits import TargetWordCount
+from app.schemas.generation_context import ContextKeys
 
 from app.models import TaskStatus, TaskType
 
@@ -53,6 +54,7 @@ class BackgroundTaskOut(BaseModel):
 
 
 class CreateSingleTaskIn(BaseModel):
+    context_keys: ContextKeys | None = None
     preview_only: bool = False
     novel_id: int
     chapter_id: int | None = None
@@ -64,6 +66,7 @@ class CreateSingleTaskIn(BaseModel):
 
 
 class CreateBatchTaskIn(BaseModel):
+    context_keys: ContextKeys | None = None
     novel_id: int
     after_chapter_id: int | None = None
     total_summary: str

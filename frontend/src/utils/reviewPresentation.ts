@@ -1,6 +1,52 @@
-import { inlineChanges, type ReviewSegment } from "./previewReview";
+import { inlineChanges, reviewSegments, type ReviewSegment } from "./previewReview";
 
 type Run = { kind: "same" | "remove" | "add"; text: string };
+
+/** A conversation can hold many full chapters. Compare only a small window
+ * around the first edit, even when it occurs at the very end of a chapter. */
+export function revisionExcerpt(before: string, after: string): Run[] {
+  if (before === after) return [];
+  let start = 0;
+  while (start < before.length && before.codePointAt(start) === after.codePointAt(start)) {
+    start += before.codePointAt(start)! > 0xffff ? 2 : 1;
+  }
+  const left = Array.from(before.slice(Math.max(0, start - 48), start)).slice(-22).join("");
+  // Anchor on paragraphs first, so an insertion followed by repeated lines
+  // isn't displayed as a rewrite of the following sentence.
+  const sample = (s: string) => s.slice(start).split("\n", 8).join("\n");
+  const [change] = reviewSegments(sample(before), sample(after));
+  if (!change) return [];
+  const runs = reviewRuns(change) ?? [];
+  if (!runs.length) {
+    // Long unbroken paragraphs skip the full inline comparison.
+    if (change.before.endsWith(change.after)) {
+      runs.push({ kind: "remove", text: change.before.slice(0, Math.min(240, change.before.length - change.after.length)) });
+      runs.push({ kind: "same", text: change.after.slice(0, 240) });
+    } else if (change.after.endsWith(change.before)) {
+      runs.push({ kind: "add", text: change.after.slice(0, Math.min(240, change.after.length - change.before.length)) });
+      runs.push({ kind: "same", text: change.before.slice(0, 240) });
+    } else {
+      runs.push({ kind: "add", text: change.after.slice(0, 240) });
+    }
+  }
+  const end = start + change.after.length;
+  if (after.length > end) runs.push({ kind: "same", text: after.slice(end, end + 240) });
+  const result: Run[] = left ? [{ kind: "same", text: (start > left.length ? "…" : "") + left }] : [];
+  // For a substantial rewrite show the proposed text, leaving the full
+  // comparison in review. A pure deletion must stay visible.
+  let budget = 86;
+  for (const [index, run] of runs.entries()) {
+    if (run.kind === "remove" && run.text.length > 32 && runs[index + 1]?.kind === "add") continue;
+    const chars = Array.from(run.text);
+    result.push({ kind: run.kind, text: chars.slice(0, budget).join("") });
+    budget -= chars.length;
+    if (budget <= 0) {
+      result.push({ kind: "same", text: "…" });
+      break;
+    }
+  }
+  return result;
+}
 
 /** Join the two highlighted streams, printing equal text once. A run may be
  * split on only one side of an insertion or deletion. Never edit the draft. */

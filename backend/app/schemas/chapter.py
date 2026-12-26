@@ -4,6 +4,7 @@ from typing import Literal
 from pydantic import BaseModel, Field, field_serializer
 
 from app.generation_limits import TargetWordCount
+from app.schemas.generation_context import ContextKeys
 
 
 def _utc_dt(v: datetime) -> datetime:
@@ -124,6 +125,7 @@ class ChapterUpdate(BaseModel):
 
 
 class ChapterReviseIn(BaseModel):
+    context_keys: ContextKeys | None = None
     preview: bool = False
     instruction: str = Field(..., min_length=1, description="对当前章节的修改说明")
     llm_provider: str | None = Field(
@@ -145,6 +147,7 @@ class ChapterSuggestTitleOut(BaseModel):
 
 
 class ChapterGenerateIn(BaseModel):
+    context_keys: ContextKeys | None = None
     preview: bool | None = None
     summary: str = Field(..., min_length=1, description="本章概要，用于生成正文")
     chapter_id: int | None = Field(
@@ -165,6 +168,7 @@ class ChapterGenerateIn(BaseModel):
 
 
 class ChapterBatchGenerateIn(BaseModel):
+    context_keys: ContextKeys | None = None
     chapter_count: int = Field(
         ...,
         ge=1,
@@ -220,6 +224,7 @@ class ChapterEvaluateIn(BaseModel):
 
 class ChapterSelectionAiIn(BaseModel):
     """正文选区：改写、扩写、润色或续写。chapter_content 为当前编辑器全文，用于校验选区。"""
+    context_keys: ContextKeys | None = None
     mode: Literal["rewrite", "expand", "polish", "append"] = Field(
         ...,
         description="rewrite=改写；expand=扩写；polish=润色；append=续写",

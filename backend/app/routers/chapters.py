@@ -20,6 +20,10 @@ from app.llm.providers import has_generation_configuration, normalize_provider_n
 from app.models import Chapter, ChapterVersion, ChapterAnnotation, ChapterReference, Character, NovelMemo, Novel
 from app.observability.otel_ai import ai_span
 from app.routers.novels import _get_owned_novel
+from app.schemas.generation_context import GenerationContextIn, GenerationContextResponse
+from app.services.generation_context import (
+    batch_continuation, editing_context, generation_context_preview, generation_memory, selected_context,
+)
 from app.schemas.chapter import (
     AnnotationAnchor, AnnotationCreate, AnnotationOut, AnnotationState, ChapterEntry, ChapterPlacement, PassageHit, PassageResults, ReferencePin, ReferenceState,
     ChapterBatchGenerateIn,
@@ -129,6 +133,22 @@ def _llm_http_exc(e: LLMRequestError) -> HTTPException:
 _STREAM_HEADERS = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
 
 
+@router.post("/{chapter_id}/generation-context", response_model=GenerationContextResponse)
+def preview_generation_context(
+    novel_id: int,
+    chapter_id: int,
+    body: GenerationContextIn,
+    user: CurrentUser,
+    db: Annotated[Session, Depends(get_db)],
+    language: Language,
+) -> GenerationContextResponse:
+    chapter = get_chapter(novel_id, chapter_id, user, db)
+    return generation_context_preview(
+        db, chapter.novel, chapter, body,
+        word_count=body.word_count or user.default_chapter_word_count, language=language,
+    )
+
+
 @router.post("/generate")
 def generate_chapter(
     novel_id: int,
@@ -147,7 +167,7 @@ def generate_chapter(
     target: Chapter | None = None
     if body.chapter_id is not None:
         target = db.get(Chapter, body.chapter_id)
-        if target is None or target.novel_id != novel_id:
+        if target is None or target.novel_id != novel_id or target.deleted_at is not None:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="章节不存在")
 
     req_title = (body.title or "").strip()
@@ -155,7 +175,8 @@ def generate_chapter(
     word_count = body.word_count or user.default_chapter_word_count
     provider_name = normalize_provider_name(None, user)
 
-    agent_mode = getattr(user, "agent_mode", "flexible")
+    context = selected_context(db, novel, target, body.context_keys, language=language)
+    agent_mode = "direct" if context is not None else getattr(user, "agent_mode", "flexible")
     max_iterations = getattr(user, "max_llm_iterations", 10)
     enable_auto_audit = getattr(user, "enable_auto_audit", True)
     preview_before_save = body.preview if body.preview is not None else getattr(user, "preview_before_save", True)
@@ -185,7 +206,7 @@ def generate_chapter(
                         result = run_direct_chapter_generation(
                             db, novel, body.summary.strip(), target,
                             llm, fixed_title=fixed_title, word_count=word_count,
-                            save_to_db=save_to_db, language=language
+                            save_to_db=save_to_db, language=language, context=context,
                         )
                     ch = None
                     body_parts: list[str] = []
@@ -323,7 +344,7 @@ def generate_chapter_sse(
     target: Chapter | None = None
     if body.chapter_id is not None:
         target = db.get(Chapter, body.chapter_id)
-        if target is None or target.novel_id != novel_id:
+        if target is None or target.novel_id != novel_id or target.deleted_at is not None:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="章节不存在")
 
     req_title = (body.title or "").strip()
@@ -331,7 +352,8 @@ def generate_chapter_sse(
     word_count = body.word_count or user.default_chapter_word_count
     provider_name = normalize_provider_name(None, user)
 
-    agent_mode = getattr(user, "agent_mode", "flexible")
+    context = selected_context(db, novel, target, body.context_keys, language=language)
+    agent_mode = "direct" if context is not None else getattr(user, "agent_mode", "flexible")
     max_iterations = getattr(user, "max_llm_iterations", 10)
     enable_auto_audit = getattr(user, "enable_auto_audit", True)
     preview_before_save = body.preview if body.preview is not None else getattr(user, "preview_before_save", True)
@@ -364,7 +386,7 @@ def generate_chapter_sse(
                         result = run_direct_chapter_generation(
                             db, novel, body.summary.strip(), target,
                             llm, fixed_title=fixed_title, word_count=word_count,
-                            save_to_db=save_to_db, language=language
+                            save_to_db=save_to_db, language=language, context=context,
                         )
                     ch = None
                     for item in result:
@@ -584,6 +606,16 @@ def generate_chapter_batch(
         if latest is not None and anchor.id != latest.id:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="批量生成仅支持从最新章节开始")
 
+    start_from_current = anchor is not None and not (anchor.content or "").strip()
+    plan_anchor = None if start_from_current else anchor
+
+    def resolve_context() -> str | None:
+        return selected_context(
+            db, novel, anchor, body.context_keys, include_anchor=plan_anchor is not None, language=language,
+        )
+
+    plan_context = resolve_context()
+    start_memory = generation_memory(db, novel, anchor, include_anchor=plan_anchor is not None)
     word_count = body.word_count or user.default_chapter_word_count
     provider_name = normalize_provider_name(None, user)
 
@@ -598,8 +630,6 @@ def generate_chapter_batch(
             generated: list[Chapter] = []
             try:
                 yield ndjson_line({"t": get_prompt("stream_planning_chapters", language, count=body.chapter_count)})
-                start_from_current = anchor is not None and not (anchor.content or "").strip()
-                plan_anchor = None if start_from_current else anchor
                 with ai_span("chapter.generate_batch.plan", novel_id=novel_id):
                     plan = plan_batch_chapters(
                         db,
@@ -608,6 +638,8 @@ def generate_chapter_batch(
                         total_summary=body.total_summary.strip(),
                         chapter_count=body.chapter_count,
                         after_chapter=plan_anchor,
+                        memory=start_memory,
+                        context=plan_context,
                         language=language,
                     )
 
@@ -624,11 +656,16 @@ def generate_chapter_batch(
                             db.add(later)
                     db.commit()
 
+                previous_title, previous_text = "", ""
                 for idx, item in enumerate(plan, start=1):
                     yield ndjson_line({"t": get_prompt("stream_generating_chapter", language, current=idx, total=body.chapter_count, title=item['title'])})
                     target_chapter = anchor if start_from_current and idx == 1 else None
                     sort_order = None if target_chapter is not None else insert_order + idx - (1 if start_from_current else 0)
-                    result = run_flexible_chapter_generation(
+                    context = resolve_context()
+                    generate = run_flexible_chapter_generation if context is None else run_direct_chapter_generation
+                    if context is not None:
+                        context = batch_continuation(context, previous_title, previous_text, language)
+                    result = generate(
                         db,
                         novel,
                         item["summary"],
@@ -638,6 +675,8 @@ def generate_chapter_batch(
                         new_sort_order=sort_order,
                         word_count=word_count,
                         language=language,
+                        memory=start_memory if idx == 1 else None,
+                        **({"context": context} if context is not None else {}),
                     )
                     created: Chapter | None = None
                     for piece in result:
@@ -645,6 +684,7 @@ def generate_chapter_batch(
                             created = piece
                     if created is not None:
                         generated.append(created)
+                        previous_title, previous_text = created.title, created.content
                         yield ndjson_line({"t": get_prompt("stream_chapter_done", language, current=idx, total=body.chapter_count, title=created.title)})
 
                 yield ndjson_line(
@@ -831,6 +871,7 @@ def selection_ai(
     if not (body.chapter_content or "").strip():
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="章节正文为空")
     _verify_unique_selection(body.chapter_content, body.selected_text)
+    context = editing_context(db, novel, ch, body.context_keys, body.selected_text, language)
 
     change_type_map = {
         "rewrite": "selection_rewrite",
@@ -860,7 +901,7 @@ def selection_ai(
             novel,
             ch,
             chapter_content_full=body.chapter_content,
-            selected_text=body.selected_text,
+            selected_text=body.selected_text, context=context,
             mode=body.mode,
             language=language,
         )
@@ -915,6 +956,7 @@ def revise_chapter(
             detail="整体修改需要已有正文；正文为空请使用「增加」模式或先生成正文",
         )
 
+    context = editing_context(db, novel, ch, body.context_keys, body.instruction, language)
     mode_eff = mode
     change_type = "ai_append" if mode_eff == "append" else "ai_rewrite"
 
@@ -931,7 +973,7 @@ def revise_chapter(
         yield ndjson_line({"progress": {"type": "generating", "message": get_prompt("agent_progress_" + mode_eff, language)}})
         try:
             if mode_eff == "append":
-                sys_a, usr_a = messages_append_chapter_body(novel, ch, body.instruction, language=language)
+                sys_a, usr_a = messages_append_chapter_body(novel, ch, body.instruction, language=language, context=context)
                 buf: list[str] = []
                 with ai_span("chapter.revise.append_stream_complete", novel_id=novel_id, chapter_id=chapter_id):
                     for part in filter_think_chunks(llm.stream_complete(sys_a, usr_a)):
@@ -941,7 +983,7 @@ def revise_chapter(
                 existing = (ch.content or "").strip()
                 new_content = addition if not existing else existing.rstrip() + "\n\n" + addition
             else:
-                sys_r, usr_r = messages_revise_chapter_body(novel, ch, body.instruction, language=language)
+                sys_r, usr_r = messages_revise_chapter_body(novel, ch, body.instruction, language=language, context=context)
                 buf2: list[str] = []
                 with ai_span("chapter.revise.rewrite_stream_complete", novel_id=novel_id, chapter_id=chapter_id):
                     for part in filter_think_chunks(llm.stream_complete(sys_r, usr_r)):

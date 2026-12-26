@@ -6,7 +6,7 @@ import { createServer } from 'node:http';
 const demo = process.argv.includes('--demo');
 const user = { id: 901, email: 'writer@example.invalid', display_name: demo ? '南枝' : '测试作者', preferred_llm_provider: 'fixture', token_quota: null, preview_before_save: true };
 const novel = { is_pinned: false, is_archived: false, id: 901, user_id: 901, title: demo ? '山海来信' : '长篇测试作品：山海之间与归途的故事', genre: '奇幻', background: demo ? '群山之间，旧驿路连接着一座会遗忘的城。年轻的修信师林照沿着失落的邮路，寻找一封寄给明天的信。' : '一座山城和两位远行者。', writing_style: '细腻、克制，以日常细节铺陈奇幻气息', created_at: '2026-09-01T10:00:00', updated_at: '2026-09-04T10:00:00' };
-const makeChapter = (id, title, content) => ({ id, novel_id: 901, title, summary: demo ? '林照收到一封日期写着明天的信，循着盐粒和旧地图，寻找山城遗忘的海。' : '主人公重返山城，发现旧友留下的信。', content, sort_order: id, created_at: novel.created_at, updated_at: novel.updated_at });
+const makeChapter = (id, title, content) => ({ id, revision: 'fixture-v1', novel_id: 901, title, summary: demo ? '林照收到一封日期写着明天的信，循着盐粒和旧地图，寻找山城遗忘的海。' : '主人公重返山城，发现旧友留下的信。', content, sort_order: id, created_at: novel.created_at, updated_at: novel.updated_at });
 let chapters = [makeChapter(901, '山城来信', Array.from({ length: 40 }, (_, i) => `　　第${i + 1}段。雨落在石阶上，远方的灯火渐渐亮了起来。她收起信，沿着熟悉的小巷往前走。`).join('\n')), makeChapter(902, '归途', '　　城门在晨光中缓缓打开。')];
 if (demo) {
   chapters = [
@@ -113,6 +113,19 @@ createServer(async (req, res) => {
     const offset = Number(params.get('offset') || 0);
     json({ hits:hits.slice(offset,offset+40), more:hits.length>offset+40 }); return;
   }
+  if (route.endsWith('/generation-context')) {
+    const items = [
+      ['background', '背景/世界观', currentNovel.background, 63, true],
+      ['style', '文风说明', currentNovel.writing_style, 26, true],
+      ['character', '林照', '修信师，循着父亲留下的地图寻找失落的海。', 30, true],
+      ['memo', '旧驿路路线', '沿山谷向东，过石桥。', 22, false],
+      ['memory', '山城的旧规矩', '送信人不能拆开写给明天的信。', 27, true],
+    ].map(([kind, title, text, tokens, selected], i) => ({
+      key: kind + ':v1', rule_key: kind, kind, title, text, tokens, selected, pinned: false,
+      source_id: i + 1, layer: kind === 'memory' ? 'book' : null,
+    }));
+    json({items, base_tokens: 326, estimated_tokens: 472}); return;
+  }
   if (route.endsWith('/references')) { json([]); return; }
   if (route === '/novels/current/chapters/directory') {
     json(currentChapters.map(({ id, title, sort_order }) => ({ id, title, sort_order, volume: '', needs_revision: false }))); return;
@@ -151,7 +164,7 @@ createServer(async (req, res) => {
     if (req.method === 'PATCH') {
       writes.push({ chapterId: ch.id, ...body, failed: failSaves }); await wait(delay);
       if (failSaves) { json({ detail: '测试网络错误：请重试' }, 503); return; }
-      Object.assign(ch, body, { updated_at: new Date().toISOString() }); json(ch); return;
+      Object.assign(ch, body, { revision: 'saved-' + writes.length, updated_at: new Date().toISOString() }); json(ch); return;
     }
     if (req.method === 'DELETE') { trash.push({ ...ch, deleted_at: new Date().toISOString() }); currentChapters.splice(currentChapters.indexOf(ch), 1); json({}); return; }
     json(ch); return;

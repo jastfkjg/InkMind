@@ -98,13 +98,15 @@ Claude Agent SDK 包含随平台分发的执行资源，加上 Electron 和 Pyth
 
 流程定义：`.github/workflows/release-macos.yml`，参考 ContextCue 的标签发布方式。普通分支提交不会发布桌面版本，也不会改变现有 `main` 分支的 Web 部署流程。
 
-1. 当前桌面版本为 `0.1.1`；后续先运行 `npm version patch --prefix desktop --no-git-tag-version`（或指定版本），提交 `desktop/package.json` 和锁文件及本次发布代码。
+1. 以 `desktop/package.json` 中的版本为准。运行 `npm version patch --prefix desktop --no-git-tag-version`（或指定版本），提交 `desktop/package.json`、锁文件及本次发布代码。
 2. 将提交推到远程，再推送与桌面版本严格一致的标签：
 
    ```bash
-   git push origin HEAD
-   git tag v0.1.1
-   git push origin v0.1.1
+   tag="v$(node -p "require('./desktop/package.json').version")"
+   node desktop/scripts/validate-release-tag.mjs "$tag" &&
+     git push origin HEAD &&
+     git tag "$tag" &&
+     git push origin "refs/tags/$tag"
    ```
 
 3. 在仓库 Actions 的 **Release macOS** 查看进度。流程分别使用 `macos-15`（arm64）和 `macos-15-intel`（x64），每台机器安装 Node 22 / Python 3.12 并原生构建后端。标签与桌面版本不符会在构建前失败。

@@ -114,9 +114,10 @@ export function useEditorSettings() {
   };
 }
 
-export default function EditorSettings({ settings, layoutControls, onClose, onRead, reading }: {
+export default function EditorSettings({ settings, inlineControls, layoutControls, onClose, onRead, reading }: {
   settings: ReturnType<typeof useEditorSettings>;
   layoutControls: React.ReactNode;
+  inlineControls: React.ReactNode;
   onClose: () => void;
   onRead?: () => void;
   reading: boolean;
@@ -178,6 +179,7 @@ export default function EditorSettings({ settings, layoutControls, onClose, onRe
       </label>
     </details>
     <details className="desk-widths"><summary>{t("desk_width")}</summary>{layoutControls}</details>
+    {inlineControls}
     <label className="desk-option desk-shortcut">{t("desk_pin")}
       <select value={shortcut} onChange={e => settings.setShortcut(e.target.value as Shortcut)}>
         {shortcuts.map(key => <option key={key} value={key}>{t(AI_SHORTCUTS[key])}</option>)}

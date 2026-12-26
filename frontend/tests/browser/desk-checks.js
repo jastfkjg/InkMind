@@ -49,6 +49,10 @@ async (page) => {
       await next.waitFor();
       const bounds = await next.boundingBox();
       check(bounds && bounds.x + bounds.width <= width, 'Next chapter clipped at ' + width + ' ' + JSON.stringify(bounds));
+      const chat = button('创作对话');
+      const entry = await chat.boundingBox();
+      check(entry && entry.x >= 0 && entry.x + entry.width <= width, 'Chat clipped at ' + width + ' ' + JSON.stringify(entry));
+      await chat.click({ trial: true });
       await button('AI 工具').click();
       await page.locator('.desk-commands').waitFor();
       check(await page.locator('.desk-commands').evaluate(el => el.scrollWidth <= el.clientWidth), 'Clipped AI tools at ' + width);

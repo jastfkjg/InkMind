@@ -65,7 +65,7 @@ async (page) => {
   check(page.url().endsWith('/settings'), 'Stay must cancel navigation');
   await page.getByRole('navigation', { name: '主导航' }).getByRole('button', { name: '作品库', exact: true }).click();
   await leave.getByRole('button', { name: '保存并离开', exact: true }).click();
-  await page.waitForURL('http://127.0.0.1:5198/');
+  await page.waitForURL('http://127.0.0.1:5198/library');
   check((await state()).user.preview_before_save === initialPreview, 'Save and leave must persist the final edit');
   return 'PASS: dirty/revert state, audit dependency, Enter commits only model, cross-tab draft retention, failed-save retry, language mapping, save-and-leave protection';
 }

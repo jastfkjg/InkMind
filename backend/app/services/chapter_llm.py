@@ -16,6 +16,11 @@ _SELECTION_MAX = 8000
 _SELECTION_CTX_MAX = 12000
 
 
+def _editing_intro(context: str, chapter_title: str, language: str) -> str:
+    label = "Chapter title: " if language == "en" else "【本章标题】"
+    return f"{context}\n\n{label}{chapter_title}\n\n"
+
+
 def messages_selection_ai(
     novel: Novel,
     chapter: Chapter,
@@ -24,26 +29,25 @@ def messages_selection_ai(
     selected_text: str,
     mode: Literal["rewrite", "expand", "polish", "append"],
     language: Language = "zh",
+    context: str | None = None,
 ) -> tuple[str, str]:
     """选区扩写 / 润色。chapter_content_full 为当前编辑器中的章节全文。"""
     sel = (selected_text or "").strip()[:_SELECTION_MAX]
     
-    title = novel.title or get_prompt("common_untitled", language)
-    genre = novel.genre or get_prompt("common_unspecified", language)
-    writing_style = novel.writing_style or get_prompt("common_unspecified", language)
     chapter_title = chapter.title or get_prompt("common_none", language)
-    chapter_summary = chapter.summary or get_prompt("common_none", language)
-    
-    overview = get_prompt(
-        "selection_overview", 
-        language, 
-        title=title, 
-        genre=genre, 
-        writing_style=writing_style[:1600],
-        chapter_title=chapter_title,
-        chapter_summary=chapter_summary[:2000]
-    )
-    
+    chapter_summary = (chapter.summary or get_prompt("common_none", language))[:2000]
+    if context is None:
+        overview = get_prompt(
+            "selection_overview", language,
+            title=novel.title or get_prompt("common_untitled", language),
+            genre=novel.genre or get_prompt("common_unspecified", language),
+            writing_style=(novel.writing_style or get_prompt("common_unspecified", language))[:1600],
+            chapter_title=chapter_title, chapter_summary=chapter_summary,
+        )
+    else:
+        overview = _editing_intro(context, chapter_title, language)
+        overview += ("Chapter summary: " if language == "en" else "【本章概要】") + chapter_summary + "\n\n"
+
     full_ctx = (chapter_content_full or "").strip()[:_SELECTION_CTX_MAX]
     full_ctx_display = full_ctx or get_prompt("common_none", language)
     
@@ -86,17 +90,22 @@ def messages_revise_chapter_body(
     instruction: str,
     *,
     language: Language = "zh",
+    context: str | None = None,
 ) -> tuple[str, str]:
     system = get_prompt("revise_system", language)
     ct = (chapter.content or "")[:_REVISE_CONTENT_MAX]
     
-    genre = novel.genre or get_prompt("common_unspecified", language)
-    writing_style = novel.writing_style or get_prompt("common_unspecified", language)
     chapter_title = chapter.title or get_prompt("common_none", language)
     content_display = ct or get_prompt("revise_empty_note", language)
     
+    intro = _editing_intro(context, chapter_title, language) if context is not None else get_prompt(
+        "revise_user_intro", language,
+        genre=novel.genre or get_prompt("common_unspecified", language),
+        writing_style=(novel.writing_style or get_prompt("common_unspecified", language))[:1600],
+        chapter_title=chapter_title,
+    )
     user_msg = (
-        get_prompt("revise_user_intro", language, genre=genre, writing_style=writing_style[:1600], chapter_title=chapter_title) +
+        intro +
         get_prompt("revise_user_current", language, content=content_display) +
         get_prompt("revise_user_instruction", language, instruction=instruction.strip()) +
         get_prompt("revise_user_closing", language)
@@ -124,12 +133,11 @@ def messages_append_chapter_body(
     instruction: str,
     *,
     language: Language = "zh",
+    context: str | None = None,
 ) -> tuple[str, str]:
     system = get_prompt("append_system", language)
-    existing = (chapter.content or "").strip()[:_APPEND_EXISTING_MAX]
+    existing = (chapter.content or "").strip()[-_APPEND_EXISTING_MAX:]
     
-    genre = novel.genre or get_prompt("common_unspecified", language)
-    writing_style = novel.writing_style or get_prompt("common_unspecified", language)
     chapter_title = chapter.title or get_prompt("common_none", language)
     
     if not existing:
@@ -137,8 +145,14 @@ def messages_append_chapter_body(
     else:
         existing_display = existing
     
+    intro = _editing_intro(context, chapter_title, language) if context is not None else get_prompt(
+        "append_user_intro", language,
+        genre=novel.genre or get_prompt("common_unspecified", language),
+        writing_style=(novel.writing_style or get_prompt("common_unspecified", language))[:1600],
+        chapter_title=chapter_title,
+    )
     user_msg = (
-        get_prompt("append_user_intro", language, genre=genre, writing_style=writing_style[:1600], chapter_title=chapter_title) +
+        intro +
         get_prompt("append_user_existing", language, content=existing_display) +
         get_prompt("append_user_instruction", language, instruction=instruction.strip()) +
         get_prompt("append_user_closing", language)

@@ -18,7 +18,6 @@ import { useAuth } from "@/context/AuthContext";
 import { useTheme } from "@/context/ThemeContext";
 import { useI18n } from "@/i18n";
 import { useNavigation } from "@/context/NavigationContext";
-import AssistantEntry from "@/components/AssistantEntry";
 import { isDesktopApp } from "@/api/client";
 import "@/styles/app-shell.css";
 
@@ -61,7 +60,6 @@ export interface AppHeaderProps {
   leftContent?: ReactNode;
   showNavigation?: boolean;
   back?: { label: string; onClick: () => void };
-  showAssistant?: boolean;
   showAccountMenu?: boolean;
   extraActions?: ReactNode;
   disabledMenuItem?: "settings" | "usage" | "tasks";
@@ -75,7 +73,6 @@ export default function AppHeader({
   leftContent,
   showNavigation = false,
   back,
-  showAssistant = false,
   showAccountMenu = true,
   extraActions,
   disabledMenuItem,
@@ -86,6 +83,7 @@ export default function AppHeader({
 }: AppHeaderProps) {
   const nav = useNavigate();
   const location = useLocation();
+  const { chatPage } = useNavigation();
   const { t } = useI18n();
   const colors = useHeaderTheme();
 
@@ -117,16 +115,15 @@ export default function AppHeader({
           <Button type="text" className="app-header__brand" onClick={() => nav("/")}><BookOutlined aria-hidden="true" />{t("app_name")}</Button>
           <nav className="app-header__navigation" aria-label={t("ui_navigation")}>
             {[
-              ["/", "ui_library"], ["/tasks", "ui_tasks"], ["/usage", "ui_usage"], ["/settings", "nav_ai_settings"],
+              ["/chat", "studio_chat"], ["/library", "ui_library"], ["/tasks", "ui_tasks"], ["/usage", "ui_usage"], ["/settings", "nav_ai_settings"],
             ].map(([path, label]) => <Button key={path} type="text" aria-current={location.pathname === path ? "page" : undefined}
-              onClick={() => nav(path)}>{t(label)}</Button>)}
+              onClick={() => nav(path === "/chat" ? chatPage : path)}>{t(label)}</Button>)}
           </nav>
         </> : leftContent}
       </div>
 
       <div className="app-header__actions">
         {extraActions}
-        {showAssistant && <AssistantEntry />}
 
         <AccountControls showAccountMenu={showAccountMenu} disabledMenuItem={disabledMenuItem} onLogout={onLogout} />
       </div>

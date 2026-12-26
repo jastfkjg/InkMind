@@ -28,7 +28,9 @@ async (page) => {
   check((await state()).memos.length === count + 1, 'Successful retry creates one note');
   check((await state()).memos.at(-1).novel_id === 901, 'Note must belong to current work');
   check(await page.getByRole('textbox', { name: '章节正文' }).inputValue() === original, 'References must not alter manuscript');
-  await page.getByRole('button', { name: '问助手', exact: true }).click();
+  const assistantButton = page.getByRole('button', { name: '问助手', exact: true });
+  check(await assistantButton.isVisible(), 'The original assistant must remain reachable from the manuscript');
+  await assistantButton.click();
   await page.locator('#write-assistant-dock .ai-assistant-panel').waitFor();
   check(!await panel.isVisible(), 'Only one side panel should be visible');
   for (const width of [1440, 1280, 1180]) {

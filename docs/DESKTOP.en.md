@@ -98,13 +98,15 @@ Claude Agent SDK includes platform runtime resources. Together with Electron and
 
 `.github/workflows/release-macos.yml` follows ContextCue's tag-based release flow. Ordinary branch pushes do not publish desktop releases; the existing Web deployment on `main` is unchanged.
 
-1. The current desktop version is `0.1.1`. For subsequent versions, run `npm version patch --prefix desktop --no-git-tag-version` (or specify a version), then commit the desktop manifest, lockfile, and release changes.
+1. Use the version in `desktop/package.json`. Run `npm version patch --prefix desktop --no-git-tag-version` (or specify a version), then commit the desktop manifest, lockfile, and release changes.
 2. Push the commit and a stable tag that exactly matches `desktop/package.json`:
 
    ```bash
-   git push origin HEAD
-   git tag v0.1.1
-   git push origin v0.1.1
+   tag="v$(node -p "require('./desktop/package.json').version")"
+   node desktop/scripts/validate-release-tag.mjs "$tag" &&
+     git push origin HEAD &&
+     git tag "$tag" &&
+     git push origin "refs/tags/$tag"
    ```
 
 3. Watch **Release macOS** under repository Actions. `macos-15` builds arm64 and `macos-15-intel` builds x64, each with native Node 22 / Python 3.12. Tag/version mismatches fail before packaging.

@@ -33,7 +33,7 @@ export default function NovelLayout() {
   }, [drawer]);
   useEffect(() => {
     if (!Number.isFinite(id)) {
-      nav("/", { replace: true });
+      nav("/library", { replace: true });
       return;
     }
     let active = true;

@@ -8,7 +8,7 @@
 
 InkMind 是一个 AI 辅助小说写作工具，核心体验围绕作品管理、章节写作、人物/备忘录设定、AI 生成与改写、Token 用量统计和导出。
 
-写作页面是主工作流。任何 UI 调整都应优先服务“沉浸、低干扰、长时间正文写作”，避免把页面做成营销页或装饰型面板。
+用户可从创作对话进入章节编辑器，边写边聊或独立写作。任何 UI 调整都应优先服务“沉浸、低干扰、长时间正文写作”，避免把页面做成营销页或装饰型面板。
 
 ## 技术栈
 
@@ -24,7 +24,7 @@ InkMind 是一个 AI 辅助小说写作工具，核心体验围绕作品管理�
 - `backend/app/routers/`：API 路由，包含认证、小说、章节、人物、备忘录、用量、后台任务等。
 - `backend/app/services/`：章节生成、评估、版本、导出、后台任务等业务逻辑。
 - `backend/app/llm/`：多模型 LLM 接入、Token 统计、计量包装器。
-- `frontend/src/pages/`：页面级组件，写作页在 `NovelWrite.tsx`。
+- `frontend/src/pages/`：页面级组件，创作对话在 `Studio.tsx`，写作页在 `NovelWrite.tsx`。
 - `frontend/src/components/`：通用组件，如 `UserMenu`、章节侧栏、AI 工具栏、编辑器设置。
 - `frontend/src/context/`：认证、主题、导航上下文。
 - `frontend/src/i18n/`：国际化文案。
@@ -73,7 +73,8 @@ Vite 默认代理后端 `http://localhost:8000`。排查接口问题时先确认
 
 前端主要路由：
 
-- `/`：作品列表
+- `/` → `/chat`：创作对话
+- `/library`：作品列表
 - `/login`、`/register`：认证
 - `/settings`：AI 设置
 - `/usage`：Token 用量
@@ -86,6 +87,7 @@ Vite 默认代理后端 `http://localhost:8000`。排查接口问题时先确认
 后端主要前缀：
 
 - `/auth`、`/novels`、`/chapters`、`/characters`、`/memos`
+- `/studio/threads`、`/studio/preferences`
 - `/usage`、`/meta`、`/background-tasks`
 
 ## UI 与设计约束

@@ -1,5 +1,5 @@
 import { memo, useLayoutEffect, useRef, type RefObject } from "react";
-import { CommentOutlined, EditOutlined, FileTextOutlined, HighlightOutlined, PlusOutlined } from "@ant-design/icons";
+import { CommentOutlined, MessageOutlined, ReadOutlined, EditOutlined, FileTextOutlined, HighlightOutlined, PlusOutlined } from "@ant-design/icons";
 import { useI18n } from "@/i18n";
 import type { SelectionAiMode } from "./types";
 
@@ -9,11 +9,13 @@ interface SelectionFloatMenuProps {
   left: number;
   busy: boolean;
   onRunAi: (mode: SelectionAiMode) => void;
+  onChat?: () => void;
+  onSources?: () => void;
   onAddToMemo: () => void;
   onAnnotate: () => void;
 }
 
-function SelectionFloatMenu({ editorRef, top, left, busy, onRunAi, onAddToMemo, onAnnotate }: SelectionFloatMenuProps) {
+function SelectionFloatMenu({ editorRef, top, left, busy, onRunAi, onChat, onSources, onAddToMemo, onAnnotate }: SelectionFloatMenuProps) {
   const { t, language } = useI18n();
   const menu = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -56,7 +58,7 @@ function SelectionFloatMenu({ editorRef, top, left, busy, onRunAi, onAddToMemo, 
       viewport?.removeEventListener("resize", place);
       viewport?.removeEventListener("scroll", place);
     };
-  }, [top, left, editorRef, language]);
+  }, [top, left, editorRef, language, Boolean(onChat)]);
 
   return (
     <div className="write-selection-float" ref={menu} role="toolbar" aria-label={t("selection_actions")}
@@ -68,6 +70,9 @@ function SelectionFloatMenu({ editorRef, top, left, busy, onRunAi, onAddToMemo, 
         <FileTextOutlined aria-hidden />{t("selection_short_memo")}
       </button>
       <div className="write-selection-ai" role="group" aria-label={t("write_selection_ai_aria")}>
+        {onChat && <button type="button" className="write-selection-float__item" disabled={busy} onClick={onChat}>
+          <MessageOutlined aria-hidden />{t("desk_ask_selection")}
+        </button>}
         <button type="button" className="write-selection-float__item" disabled={busy} onClick={() => onRunAi("rewrite")}>
           <EditOutlined aria-hidden />{t("write_selection_rewrite")}
         </button>
@@ -77,6 +82,10 @@ function SelectionFloatMenu({ editorRef, top, left, busy, onRunAi, onAddToMemo, 
         <button type="button" className="write-selection-float__item" disabled={busy} onClick={() => onRunAi("polish")}>
           <HighlightOutlined aria-hidden />{t("write_selection_polish")}
         </button>
+        {onSources && <button type="button" className="write-selection-float__item" disabled={busy}
+          aria-label={t("ctx_selection")} onClick={onSources}>
+          <ReadOutlined aria-hidden />{t("ctx_short")}
+        </button>}
       </div>
     </div>
   );

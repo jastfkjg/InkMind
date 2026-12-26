@@ -17,6 +17,7 @@ import {
 } from "antd";
 import {
   PlusOutlined,
+  CommentOutlined,
   EditOutlined,
   EyeInvisibleOutlined,
   EyeOutlined,
@@ -187,6 +188,7 @@ export default function Dashboard() {
   function novelMenu(novel: NovelListItem) {
     return (
       <Dropdown trigger={["click"]} menu={{ items: [
+        { key: "studio", icon: <CommentOutlined />, label: t("studio_discuss"), onClick: () => nav(`/chat?novel=${novel.id}`) },
         { key: "rename", icon: <EditOutlined />, label: t("ms_rename"), onClick: () => { setRename(novel); setBookTitle(novel.title); setRenameError(""); } },
         { key: "pin", icon: novel.is_pinned ? <PushpinFilled /> : <PushpinOutlined />, label: t(novel.is_pinned ? "library_unpin" : "library_pin"), disabled: organizing.has(novel.id), onClick: () => organize(novel, { is_pinned: !novel.is_pinned }) },
         { key: "archive", icon: novel.is_archived ? <UndoOutlined /> : <InboxOutlined />, label: t(novel.is_archived ? "library_restore" : "library_archive"), disabled: organizing.has(novel.id), onClick: () => organize(novel, { is_archived: !novel.is_archived }) },
@@ -215,7 +217,6 @@ export default function Dashboard() {
       {messageContextHolder}
       <AppHeader
         showNavigation
-        showAssistant
         padding="0 1.5rem"
         onLogout={logout}
       />

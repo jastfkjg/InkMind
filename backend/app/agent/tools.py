@@ -42,8 +42,9 @@ class GetPreviousChaptersTool(BaseTool):
         self, db: Session, novel: Novel, *,
         before_chapter: Chapter | None = None,
         before_sort_order: int | None = None,
+        memory: NovelMemory | None = None,
     ) -> None:
-        self._memory = NovelMemory(db, novel, before_chapter=before_chapter, before_sort_order=before_sort_order)
+        self._memory = memory or NovelMemory(db, novel, before_chapter=before_chapter, before_sort_order=before_sort_order)
 
     def run(self, limit: int = 3) -> str:
         chapters = self._memory.get_relevant_chapters(limit)
@@ -128,17 +129,18 @@ class GenerateChapterTool(BaseTool):
         language: Language = "zh",
         before_chapter: Chapter | None = None,
         before_sort_order: int | None = None,
+        memory: NovelMemory | None = None,
     ) -> None:
         self._db = db
         self._novel = novel
         self._llm = llm
         self._word_count = normalize_word_count(word_count)
         self._language = language
-        self._memory = NovelMemory(db, novel, before_chapter=before_chapter, before_sort_order=before_sort_order)
+        self._memory = memory or NovelMemory(db, novel, before_chapter=before_chapter, before_sort_order=before_sort_order)
 
     def run(self, chapter_summary: str = "", fixed_title: str | None = None) -> str:
         """执行章节生成，返回 JSON 格式的完整内容。"""
-        context = self._memory.build_context(chapter_summary)
+        context = self._memory.build_context(chapter_summary, language=self._language)
 
         word_count_req = get_prompt("gen_word_count_req", self._language, count=self._word_count)
 
@@ -161,7 +163,7 @@ class GenerateChapterTool(BaseTool):
 
     def run_stream(self, chapter_summary: str = "", fixed_title: str | None = None) -> Iterator[str]:
         """执行章节生成，流式返回正文内容（纯文本，非 JSON）。"""
-        context = self._memory.build_context(chapter_summary)
+        context = self._memory.build_context(chapter_summary, language=self._language)
 
         word_count_req = get_prompt("gen_word_count_req", self._language, count=self._word_count)
 
